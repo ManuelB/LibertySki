@@ -1,0 +1,256 @@
+/* Spielablauf: Start → Spielerzahl → Umkleide → Piste wählen → Abfahrt → Ergebnis */
+(function () {
+  'use strict';
+  const T = THREE, S = SkiPose, clamp = S.clamp, $ = id => document.getElementById(id), lerp = (a, b, k) => a + (b - a) * k;
+  const TV = /Tizen|SMART-TV|SmartTV|Web0S/i.test(navigator.userAgent), COL = ['#ff5a2c', '#1f5fff'];
+  const CATS = [['helmet', 'Helm', SkiGear.HELMETS], ['jacket', 'Jacke', SkiGear.JACKETS], ['ski', 'Ski', SkiGear.SKIS]];
+  const store = { get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } } };
+  const G = window.SkiGame = { state: 'load', n: 1, players: [], focus: 0, trail: 1, sport: store.get('ski-sport', 1), t: 0, remote: -9 };
+  let ren, world, hut, tracker = null, link = null, low = TV, cam = [], over, W = 1, H = 1, pr = 1;
+
+  /* ---------- Ton ---------- */
+  const snd = { ctx: null, mute: false, init() { if (this.ctx) return; const A = window.AudioContext || window.webkitAudioContext; if (!A) return; const c = this.ctx = new A(), b = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; const s = c.createBufferSource(); s.buffer = b; s.loop = true; this.f = c.createBiquadFilter(); this.f.type = 'bandpass'; this.f.Q.value = 0.6; this.g = c.createGain(); this.g.gain.value = 0; s.connect(this.f); this.f.connect(this.g); this.g.connect(c.destination); s.start(); },
+    wind(v) { if (!this.ctx) return; this.f.frequency.value = 300 + v * 55; this.g.gain.value = this.mute ? 0 : clamp(v / 26, 0, 1) * 0.16; },
+    ding(fr, n) { if (!this.ctx || this.mute) return; const c = this.ctx; for (let i = 0; i < (n || 1); i++) { const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + i * 0.09; o.type = 'triangle'; o.frequency.value = fr * Math.pow(1.26, i); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35); o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.4); } } };
+
+  let dotT = null; const dot = () => dotT || (dotT = SkiGear.tex(32, 32, g => { const r = g.createRadialGradient(16, 16, 0, 16, 16, 15); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.5, 'rgba(255,255,255,.75)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 32, 32); }));
+  /* ---------- Spieler ---------- */
+  function Player(i) {
+    this.i = i; this.input = new S.PoseInput(); this.kb = { l: 0, r: 0, d: 0 }; this.gear = store.get('ski-gear-' + i, i ? { helmet: 2, jacket: 1, ski: 1 } : { helmet: 0, jacket: 0, ski: 0 });
+    CATS.forEach(c => { if (!(this.gear[c[0]] >= 0 && this.gear[c[0]] < c[2].length)) this.gear[c[0]] = 0; });
+    this.sk = new SkiGear.Skier(i ? '#26324a' : '#3a3f4b'); this.sk.setGear(this.gear); this.mir = new SkiGear.Skier(i ? '#26324a' : '#3a3f4b'); this.mir.setGear(this.gear); this.step = 0;
+    this.shadow = new T.Mesh(new T.CircleGeometry(0.62, 18), new T.MeshBasicMaterial({ color: '#2b3a5c', transparent: true, opacity: 0.32, depthWrite: false })); this.shadow.geometry.rotateX(-Math.PI / 2);
+    const N = this.tn = 150, tg = new T.BufferGeometry(); this.tp = new Float32Array(N * 12); tg.setAttribute('position', new T.BufferAttribute(this.tp, 3)); const ix = []; for (let k = 0; k < N - 1; k++) [0, 2].forEach(o => { const a = k * 4 + o, b = a + 4; ix.push(a, a + 1, b, b, a + 1, b + 1); }); tg.setIndex(ix); this.track = new T.Mesh(tg, new T.MeshBasicMaterial({ color: '#b7c4d8', transparent: true, opacity: 0.8, side: T.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); this.track.frustumCulled = false;
+    const M = 130, sg = new T.BufferGeometry(); this.sp = new Float32Array(M * 3).fill(-999); this.sv = new Float32Array(M * 3); this.sn = 0; sg.setAttribute('position', new T.BufferAttribute(this.sp, 3)); this.spray = new T.Points(sg, new T.PointsMaterial({ color: '#ffffff', size: 0.16, map: dot(), transparent: true, opacity: 0.85, depthWrite: false })); this.spray.frustumCulled = false;
+    this.cam = new T.PerspectiveCamera(62, 1, 0.1, 7000);
+  }
+  Player.prototype.ctl = function () { const k = this.kb.r - this.kb.l, p = this.input.visible; return { steer: k || (p ? this.input.steer : 0), crouch: Math.max(this.kb.d, p ? this.input.crouch : 0) }; };
+  Player.prototype.reset = function () { Object.assign(this, { s: 2 + 0, d: this.i ? 2.2 : (G.n > 1 ? -2.2 : 0), th: 0, v: 0, y: 0, vy: 0, air: false, done: false, st: 0, ks: 0, gates: 0, gateN: 0, streak: 0, best: 0, ducks: 0, duckN: 0, jumps: 0, jumpN: 0, hops: 0, squat: 0, vmax: 0, time: 0, evi: 0, lastTrack: -9, lineOk: 0, lineAll: 0, wait: 0, hopT: -9, low: false, reps: 0, repT: 0, camT: 0, trT: 0, tr: '', pop: 0, camS: null }); this.tp.fill(0); this.sp.fill(-999); };
+
+  const act = () => G.players.slice(0, G.n);
+
+  /* ---------- Umkleide ---------- */
+  function buildHut() {
+    const s = new T.Scene(); s.add(new T.HemisphereLight('#ffffff', '#c9d2e4', 0.8)); const k = new T.DirectionalLight('#fff2dd', 0.5); k.position.set(2, 4, 5); s.add(k);
+    G.players.forEach((p, i) => {
+      const g = new T.Group(); g.position.x = i * 60; const c = COL[i], bg = new T.Mesh(new T.PlaneGeometry(40, 20), new T.MeshBasicMaterial({ color: c })); bg.position.set(0, 4, -6); g.add(bg);
+      const sh = new T.Shape(); [[-14, -1], [-8, 3.1], [-6.2, 2.2], [-2.6, 5.4], [0.4, 2.7], [2.2, 3.9], [5.4, 1.4], [8, 2.8], [14, -1]].forEach((q, j) => j ? sh.lineTo(q[0], q[1]) : sh.moveTo(q[0], q[1])); const mt = new T.Mesh(new T.ShapeGeometry(sh), new T.MeshBasicMaterial({ color: i ? '#4b80ff' : '#ff7d56' })); mt.position.set(0, -0.6, -5.5); g.add(mt);
+      const fl = new T.Mesh(new T.CylinderGeometry(9, 9, 0.5, 48), SkiGear.mat('#f4f7fc')); fl.position.y = -0.25; g.add(fl); const pod = new T.Mesh(new T.CylinderGeometry(1.0, 1.08, 0.14, 40), SkiGear.mat('#ffffff')); pod.position.y = 0.07; g.add(pod);
+      p.mir.group.position.y = 0.13; p.mir.group.rotation.y = Math.PI; g.add(p.mir.group);
+      p.rack = new T.Group(); const sg = p.mir.B.ftL.children[1]; [-0.09, 0.09].forEach(x => { const m = new T.Mesh(sg.geometry, p.mir.M.ski); m.rotation.x = Math.PI / 2; m.position.set(x, 1.0, 0); p.rack.add(m); }); p.rack.position.set(0.98, 0.05, -0.15); p.rack.scale.setScalar(1.12); g.add(p.rack);
+      s.add(g); p.hcam = new T.PerspectiveCamera(36, 1, 0.1, 100); p.hpos = new T.Vector3(0, 1.3, 5); p.htar = new T.Vector3(0, 0.95, 0);
+    }); return s;
+  }
+  function drawHut(dt) {
+    act().forEach((p, i) => {
+      const vp = view(i), narrow = vp.w / vp.h < 0.75, x = i * 60, st = p.step, k = 1 - Math.exp(-dt * 4), z = narrow ? 1.35 : 1;
+      const A = [[[0, 1.75, 3.1], [0, 1.28, 0]], [[0.15, 1.5, 4.1], [0.12, 0.88, 0]], [[0.4, 1.95, 5.8], [0.34, 0.58, 0]], [[0.2, 1.4, 5.6], [0.2, 0.6, 0]]][Math.min(st, 3)];
+      p.hpos.lerp(new T.Vector3(A[0][0], A[0][1], A[0][2] * z), k); p.htar.lerp(new T.Vector3(A[1][0], A[1][1], 0), k); p.hcam.position.copy(p.hpos); p.hcam.position.x += x; p.hcam.lookAt(p.htar.x + x, p.htar.y, 0);
+      p.hcam.aspect = vp.w / vp.h; p.hcam.updateProjectionMatrix(); p.rack.rotation.y = Math.sin(G.t * 0.9) * 0.35;
+      const c = p.ctl(), real = p.input.visible && p.input.full && p.input.world; p.mir.pose({ steer: c.steer, crouch: c.crouch, armsUp: p.input.okHold > 0.05 || p.cheer > G.t, world: real ? p.input.world : null, mirror: true, dt }); p.mir.group.position.y = 0.13 + Math.max(0, Math.sin(clamp((p.cheer - G.t) * 3.4, 0, Math.PI))) * 0.25;
+      paint(vp, hut, p.hcam);
+    });
+  }
+
+  /* ---------- Darstellung ---------- */
+  function view(i) { if (G.n === 1) return { x: 0, y: 0, w: W, h: H }; return W >= H ? { x: i * W / 2, y: 0, w: W / 2, h: H } : { x: 0, y: (1 - i) * H / 2, w: W, h: H / 2 }; }
+  function paint(v, sc, c) { ren.setViewport(v.x, v.y, v.w, v.h); ren.setScissor(v.x, v.y, v.w, v.h); ren.render(sc, c); }
+  function resize() { W = innerWidth; H = innerHeight; ren.setPixelRatio(pr); ren.setSize(W, H); document.documentElement.style.fontSize = Math.max(W < 600 ? 14 : 13, Math.min(W / 82, H / 44)) + 'px'; document.body.classList.toggle('tall', W < H); }
+  let slow = 0, fast = 0; function quality(dt) { if (G.state !== 'run' || document.hidden) return; if (dt > 0.03) { slow++; fast = 0; } else if (dt < 0.019) { fast++; slow = Math.max(0, slow - 1); } if (slow > 45 && pr > 0.5) { pr = Math.max(0.5, pr * 0.82); slow = 0; resize(); } }
+
+  /* ---------- Abfahrt ---------- */
+  function say(p, txt, cls) { const e = $('pop' + p.i); e.textContent = txt; e.className = 'pop on ' + (cls || ''); p.pop = G.t + 0.9; }
+  function stepRun(p, dt) {
+    const R = G.route, c = G.state === 'run' && !p.done ? p.ctl() : { steer: 0, crouch: 0 }, r = R.at(p.s); p.st = c.steer; p.ks = c.crouch;
+    const fx = r.tx * Math.cos(p.th) + r.nx * Math.sin(p.th), fz = r.tz * Math.cos(p.th) + r.nz * Math.sin(p.th), x = r.x + r.nx * p.d, z = r.z + r.nz * p.d;
+    if (G.state === 'run') {
+      const gr = (world.height(x - fx * 4, z - fz * 4) - world.height(x + fx * 4, z + fz * 4)) / 8, offL = -p.d - r.wl, offR = p.d - r.wr, off = Math.max(0, offL, offR);
+      let a = 9.81 * clamp(gr, -0.05, 0.42) * 0.95 - 0.2 - (G.sport ? lerp(0.0115, 0.0038, c.crouch) : lerp(0.0062, 0.0036, c.crouch)) * p.v * p.v; if (p.air) a = -0.002 * p.v * p.v; else a -= Math.abs(c.steer) * p.v * 0.035 + off * 0.16 * p.v; if (p.v < 4.5 && !p.done) a = Math.max(a, 2.6); if (p.v > R.D.cap * (1 + 0.2 * c.crouch)) a = Math.min(a, -1.2); if (p.done) a = -p.v * 1.1;
+      p.v = clamp(p.v + a * dt, 0, 34); const tgt = c.steer * 0.78 - r.k * p.v * 0.3 + (offL > 0 ? 0.35 : offR > 0 ? -0.35 : 0); if (!p.air) p.th += (tgt - p.th) * (1 - Math.exp(-dt * 3.4));
+      const s0 = p.s; p.s += p.v * Math.cos(p.th) / Math.max(0.5, 1 - p.d * r.k) * dt; p.d = clamp(p.d + p.v * Math.sin(p.th) * dt, -r.wl - 4.5, r.wr + 4.5);
+      let ramp = 0; R.ev.forEach(e => { if (e.t === 'j' && Math.abs(p.d - e.d) < e.hw + 0.3) { const q = p.s - e.s; if (q > -3 && q < 3) ramp = 1.05 * Math.pow((q + 3) / 6, 2); else if (q >= 3 && s0 - e.s < 3) { p.y = Math.max(p.y, 0.9); p.vy = Math.max(p.vy, 2.6 + p.v * 0.05); p.air = true; p.kick = e; } } });
+      if (p.air) { p.vy -= 9.81 * dt; p.y += p.vy * dt + gr * p.v * dt * 0.35; if (p.y <= ramp && p.vy < 0) { p.y = ramp; p.vy = 0; p.air = false; puff(p, x, z, 26, 2.2); } } else p.y = ramp;
+      if (!p.done) { p.time += dt; if (p.s > 40) { const m = p.v * dt, k = Math.abs(p.d - R.line(p.s)); p.lineAll += m; p.lineOk += m * clamp((5 - k) / 3, 0, 1); } if (c.crouch > 0.5) p.squat += dt;
+        // Eine Kniebeuge = tief runter und wieder ganz hoch. Das Aufrichten gibt Schub.
+        if (c.crouch > 0.6 && !p.low) { p.low = true; p.lowT = G.t; } if (p.low && c.crouch < 0.25) { p.low = false; if (G.t - p.repT > 0.8) { p.reps++; p.repT = G.t; p.v += (G.sport ? 2.1 : 0.9) * clamp(1.6 - p.v / (R.D.cap * 1.1), 0.25, 1); if (p.reps % 10 === 0) { say(p, p.reps + ' Hocken!', 'big'); snd.ding(480, 3); } } }
+        if (p.input.visible) p.camT += dt; if (p.time - p.trT > 0.5 && p.tr.length < 2300) { p.trT = p.time; p.tr += String.fromCharCode(65 + Math.round(c.crouch * 25)) + String.fromCharCode(97 + Math.round((c.steer + 1) * 12.5)); } p.vmax = Math.max(p.vmax, p.v); }
+      while (p.evi < R.ev.length && p.s >= R.ev[p.evi].s) hit(p, R.ev[p.evi++]);
+      if (!p.done && p.s >= R.len - 12) { p.done = true; say(p, 'Im Ziel!', 'big'); snd.ding(520, 4); if (!G.endT) G.endT = G.t + 25; }
+      if (Math.abs(c.steer) > 0.35 && !p.air && p.v > 5 && Math.random() < dt * 60) puff(p, x, z, 2, 1.1 + p.v * 0.05, -Math.sign(c.steer)); if (off > 0 && !p.air && Math.random() < dt * 60) puff(p, x, z, 3, 1.8);
+    }
+    const y = world.height(x, z), g = p.sk.group; p.wx = x; p.wz = z; p.wy = y; p.fx = fx; p.fz = fz;
+    const e = 0.9, up = new T.Vector3(world.height(x - e, z) - world.height(x + e, z), 2 * e, world.height(x, z - e) - world.height(x, z + e)).normalize(), f = new T.Vector3(fx, 0, fz); f.addScaledVector(up, -f.dot(up)).normalize(); const rt = new T.Vector3().crossVectors(f, up).normalize();
+    const q = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(rt, up, f.clone().negate())); g.quaternion.slerp(q, 1 - Math.exp(-dt * 14)); g.position.set(x, y + p.y + 0.02, z);
+    const real = p.input.visible && p.input.world; p.sk.pose({ steer: c.steer, crouch: p.air ? Math.max(0.25, c.crouch) : c.crouch, air: p.air, armsUp: p.done && !real, world: real ? p.input.world : null, poles: true, dt });
+    p.shadow.position.set(x, y + 0.05, z); p.shadow.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), up); p.shadow.scale.setScalar(clamp(1.1 - p.y * 0.12, 0.4, 1.1));
+    if (p.s - p.lastTrack > 0.7 && G.state === 'run') { p.lastTrack = p.s; const P = p.tp; P.copyWithin(0, 12); const o = P.length - 12; [-0.18, -0.08, 0.08, 0.18].forEach((w, k) => { const qx = x + rt.x * w, qz = z + rt.z * w; P[o + k * 3] = qx; P[o + k * 3 + 1] = p.air || p.y > 0.05 ? y - 1 : world.height(qx, qz) + 0.03; P[o + k * 3 + 2] = qz; }); if (P[1] === 0) for (let k = 0; k < o; k++) if (P[k - k % 3 + 1] === 0) { P[k] = P[o + k % 3]; if (k % 3 === 1) P[k] = y - 1; } p.track.geometry.attributes.position.needsUpdate = true; }
+    for (let k = 0; k < p.sp.length; k += 3) if (p.sp[k + 1] > -900) { p.sv[k + 1] -= 7 * dt; p.sp[k] += p.sv[k] * dt; p.sp[k + 1] += p.sv[k + 1] * dt; p.sp[k + 2] += p.sv[k + 2] * dt; if (p.sp[k + 1] < y - 2.5) p.sp[k + 1] = -999; } p.spray.geometry.attributes.position.needsUpdate = true;
+  }
+  function puff(p, x, z, n, sp, dir) { const y = world.height(x, z) + 0.1; for (let i = 0; i < n; i++) { const k = (p.sn = (p.sn + 3) % p.sp.length); p.sp[k] = x + (Math.random() - 0.5) * 0.6; p.sp[k + 1] = y; p.sp[k + 2] = z + (Math.random() - 0.5) * 0.6; const s = dir ? dir * (0.5 + Math.random()) : Math.random() * 2 - 1; p.sv[k] = -p.fz * s * sp + p.fx * p.v * 0.35; p.sv[k + 1] = 0.8 + Math.random() * sp; p.sv[k + 2] = p.fx * s * sp + p.fz * p.v * 0.35; } }
+  function jump(p) { if (G.state !== 'run' || p.air || p.done) return; p.hops++; p.vy = 3.4; p.air = true; p.y = Math.max(p.y, 0.05); const e = G.route.ev[p.evi]; if (e && e.t === 'j' && Math.abs(e.s - p.s) < 5) p.vy = 5; p.hopT = G.t; }
+  function hit(p, e) {
+    const near = Math.abs(p.d - e.d);
+    if (e.t === 'g') { p.gateN++; if (near < e.hw + 0.35) { p.gates++; p.streak++; p.best = Math.max(p.best, p.streak); say(p, p.streak > 2 ? p.streak + ' Tore in Folge' : 'Tor!'); snd.ding(440 + Math.min(p.streak, 10) * 45); } else { p.streak = 0; say(p, 'Tor verpasst'); } }
+    if (e.t === 'd') { p.duckN++; if (near < e.hw + 0.4) { if (p.ks > 0.35) { p.ducks++; p.v += 2; say(p, 'Super geduckt!', 'big'); snd.ding(660, 3); } else { p.v *= 0.86; e.wob = G.t; say(p, 'Tiefer in die Hocke!'); } } }
+    if (e.t === 'j') { p.jumpN++; if (near < e.hw + 0.4) { const ok = p.hopT > G.t - 0.9 || p.air && p.vy > 2; if (ok) { p.jumps++; p.vy = Math.max(p.vy, 5.4); p.air = true; say(p, 'Riesensprung!', 'big'); snd.ding(590, 4); } else { p.wait = G.t + 0.5; p.waitE = e; } } }
+  }
+  function chase(p, i, dt) {
+    const vp = view(i), c = p.cam, tall = vp.w / vp.h < 1, back = (tall ? 5.4 : 4.9) + p.v * 0.045, want = new T.Vector3(p.wx - p.fx * back, 0, p.wz - p.fz * back); want.y = Math.max(p.wy + p.y * 0.6 + 2.5, world.height(want.x, want.z) + 1.9);
+    if (!p.camS) { p.camS = want.clone(); p.look = new T.Vector3(p.wx + p.fx * 7, p.wy + 0.6, p.wz + p.fz * 7); } else { const mx = p.wx - p.lx, mz = p.wz - p.lz, my = p.wy - p.ly; p.camS.x += mx; p.camS.z += mz; p.camS.y += my; p.look.x += mx; p.look.z += mz; p.look.y += my; } p.lx = p.wx; p.lz = p.wz; p.ly = p.wy; const k = 1 - Math.exp(-dt * 5); p.camS.lerp(want, k); const lx = p.wx + p.fx * 8, lz = p.wz + p.fz * 8; p.look.lerp(new T.Vector3(lx, lerp(p.wy, world.height(lx, lz), 0.8) + 0.75 + p.y * 0.5, lz), k); c.position.copy(p.camS); c.lookAt(p.look); c.fov = lerp(c.fov, (tall ? 60 : 54) + p.v * 0.4, k); c.aspect = vp.w / vp.h; c.updateProjectionMatrix(); world.sky.position.copy(c.position); paint(vp, world.scene, c);
+  }
+
+  /* ---------- Punkte: 1000 maximal ----------
+     Tore und Hindernisse 420, blaue Linie 180, Tempo 400. Tempo zählt nur im Verhältnis zur Streckentreue,
+     wer geradeaus an den Toren vorbeischießt, gewinnt also nicht. */
+  function score(p) {
+    const R = G.route, got = p.gates + p.ducks + p.jumps, all = p.done ? R.ev.length : Math.max(1, p.evi), kT = got / Math.max(1, all), kL = p.lineAll > 1 ? p.lineOk / p.lineAll : 0, true_ = 0.7 * kT + 0.3 * kL;
+    const fast = (PAR[R.id] || R.len / 14) * (G.sport ? SPF : 0.95), slow = fast * 2, kS = p.done ? clamp((slow - p.time) / (slow - fast), 0, 1) : 0, part = R.ev.length ? p.evi / R.ev.length : 1;
+    const a = Math.round(420 * kT * part), b = Math.round(180 * kL * part), c = Math.round(400 * kS * true_); return { gates: a, line: b, speed: c, sum: a + b + c, got, all, kL, true_ };
+  }
+  const SPF = 0.72, PAR = { 'first-class': 52, dipsy: 120, heavenly: 36, whitneys: 41, sidewinder: 55, 'blue-streak': 67, 'white-lightning': 58, strata: 33 };   // sehr gute Zeit in Sekunden
+  G.score = score; G.step = stepRun; G.go = go;
+
+  /* ---------- Übersicht des Bergs ---------- */
+  const oc = { p: new T.Vector3(-1100, 760, 200), l: new T.Vector3(0, 240, 0), init: false };
+  function drawOver(dt) {
+    const r = G.state === 'trail' ? world.routes[G.trail] : null, a = G.t * 0.04; let p, l;
+    if (r) { const m = r.at(r.len * 0.5), t = r.at(r.len), h = r.at(0), dx = t.x - h.x, dz = t.z - h.z, L = Math.hypot(dx, dz), wide = W < H ? 1.5 : 1, dist = Math.max(330, L * 0.75 + 130) * wide; l = new T.Vector3(m.x + dx / L * L * 0.08, world.height(m.x, m.z) - (W < H ? 60 : 40), m.z + dz / L * L * 0.08); const w = Math.sin(a * 2) * 0.12, ux = dx / L * Math.cos(w) - dz / L * Math.sin(w), uz = dx / L * Math.sin(w) + dz / L * Math.cos(w); p = new T.Vector3(l.x + ux * dist, l.y + dist * 0.62, l.z + uz * dist); }
+    else { l = new T.Vector3(-60, 235, -20); p = new T.Vector3(l.x - Math.cos(a * 0.7 + 0.35) * 880, 610, l.z - Math.sin(a * 0.7 + 0.35) * 880); }
+    const k = oc.init ? 1 - Math.exp(-dt * 2.2) : 1; oc.init = true; oc.p.lerp(p, k); oc.l.lerp(l, k); over.position.copy(oc.p); over.lookAt(oc.l); over.aspect = W / H; over.updateProjectionMatrix(); world.sky.position.set(0, 0, 0); paint({ x: 0, y: 0, w: W, h: H }, world.scene, over);
+  }
+
+  /* ---------- Bildschirme ---------- */
+  const one = s => s === 'start' || s === 'players' || s === 'level';      // Bildschirme mit gemeinsamer Bedienung
+  const SYM = d => { const D = SkiWorld.DIFF[d], f = 'fill="' + D.c + '"'; return '<svg viewBox="0 0 40 40" aria-hidden="true">' + (D.sym === 'circle' ? '<circle cx="20" cy="20" r="15" ' + f + '/>' : D.sym === 'square' ? '<rect x="6" y="6" width="28" height="28" ' + f + '/>' : D.sym === 'diamond' ? '<path d="M20 2 32 20 20 38 8 20Z" ' + f + '/>' : '<path d="M11 4 21 20 11 36 1 20ZM29 4 39 20 29 36 19 20Z" ' + f + '/>') + '</svg>'; };
+  function go(st) {
+    G.state = st; document.body.setAttribute('data-state', st); document.body.setAttribute('data-n', G.n); act().forEach(p => { p.input.locked = false; p.input.take(); });
+    if (st === 'players') G.focus = 0; if (st === 'level') G.focus = G.sport ? 1 : 0;
+    if (st === 'ready') { G.readyT = 0; }
+    if (st === 'gear') { act().forEach(p => { p.step = 0; p.cheer = 0; }); G.gearT = 0; }
+    if (st === 'trail') { world.ribbon(world.routes[G.trail]); world.plant(null); while (world.run.children.length) world.run.remove(world.run.children[0]); world.scene.fog.density = 0.0004; showSkiers(false); } else if (world) { if (!one(st) && st !== 'ready') world.ribbon(null); }
+    if (one(st) || st === 'ready' || st === 'board') world.scene.fog.density = 0.0004;
+    if (st === 'count') { G.route = world.setup(world.routes[G.trail], !!G.sport); world.scene.fog.density = 0.0022; showSkiers(true); act().forEach(p => { p.reset(); p.input.recalibrate(); stepRun(p, 0.016); say(p, ''); }); G.cnt = 3.99; G.endT = 0; miniBase(); }
+    if (st === 'run') { act().forEach(p => { p.input.locked = true; }); G.runT = 0; }
+    if (st === 'result') result(); if (st === 'board') board();
+    if (tracker) tracker.setPlayers(one(st) ? 1 : G.n).catch(err); if (link) link.send({ t: 'mode', players: one(st) ? 1 : G.n }); ui(); snd.wind(0);
+    const f = document.querySelector('.scr.' + st + ' .main'); if (f && f.focus) try { f.focus({ preventScroll: true }); } catch (e) { }
+  }
+  function showSkiers(on) { G.players.forEach((p, i) => { [p.sk.group, p.shadow, p.track, p.spray].forEach(o => { world.scene.remove(o); if (on && i < G.n) world.scene.add(o); }); }); }
+  function camOn() { return !!(tracker && tracker.on) || G.remote > G.t - 2; }
+
+  function nav(i, e) {
+    const p = G.players[i], st = G.state;
+    if (e === 'jump') { if (st === 'run' && i < G.n) jump(p); return; }
+    if (e === 'push') { if (st === 'run' && !p.done && p.v < 9) { p.v += 2.2; say(p, 'Schub!'); } return; }
+    if (st === 'run' || st === 'count') return;
+    const d = e === 'right' ? 1 : e === 'left' ? -1 : 0; if (d) snd.ding(320); else snd.ding(520, 2);
+    if (st === 'start') { if (!d && camOn()) go('players'); }
+    else if (st === 'players') { if (d) { G.focus = d > 0 ? 1 : 0; ui(); } else choose(G.focus + 1); }
+    else if (st === 'level') { if (d) { G.focus = d > 0 ? 1 : 0; ui(); } else level(G.focus); }
+    else if (st === 'board') { if (!d) go('trail'); }
+    else if (st === 'ready') { if (!d) go('gear'); }
+    else if (st === 'gear') {
+      if (i >= G.n) return; if (p.step > 2) { if (d < 0) { p.step = 2; } else if (!d && act().every(q => q.step > 2)) return go('trail'); return ui(); }
+      const C = CATS[p.step]; if (d) { p.gear[C[0]] = (p.gear[C[0]] + d + C[2].length) % C[2].length; p.mir.setGear(p.gear); p.sk.setGear(p.gear); } else { p.step++; p.cheer = G.t + 0.92; store.set('ski-gear-' + i, p.gear); G.gearT = 0; } ui();
+    }
+    else if (st === 'trail') { if (d) { G.trail = (G.trail + d + world.routes.length) % world.routes.length; world.ribbon(world.routes[G.trail]); ui(); } else go('count'); }
+    else if (st === 'result') { if (G.t < G.resT) return; if (e === 'left') go('gear'); else if (!d) go('trail'); }
+  }
+  function back() { const b = { players: 'start', level: 'players', board: 'trail', ready: 'level', gear: 'level', trail: 'gear', count: 'trail', run: 'trail', result: 'trail' }[G.state]; if (b) go(b); }
+  function choose(n) { G.n = n; go('level'); }
+  function level(k) { G.sport = k; store.set('ski-sport', k); go(camOn() ? 'ready' : 'gear'); }
+
+  function ui() {
+    const st = G.state;
+    if (st === 'level') [0, 1].forEach(i => $('lv' + i).classList.toggle('sel', G.focus === i));
+    if (st === 'players') [0, 1].forEach(i => $('np' + (i + 1)).classList.toggle('sel', G.focus === i));
+    if (st === 'gear') act().forEach(p => { const e = $('g' + p.i), done = p.step > 2, C = CATS[Math.min(p.step, 2)], it = C[2][p.gear[C[0]]]; e.classList.toggle('done', done); e.querySelector('.steps').innerHTML = CATS.map((c, k) => '<i class="' + (k < p.step ? 'ok' : k === p.step ? 'on' : '') + '">' + c[1] + '</i>').join(''); e.querySelector('.nm').textContent = done ? 'Fertig!' : it.name; e.querySelector('.dots').innerHTML = done ? '' : C[2].map((q, k) => '<b style="background:' + q.c + '" class="' + (k === p.gear[C[0]] ? 'on' : '') + '"></b>').join(''); e.querySelector('.hint').textContent = done ? (act().every(q => q.step > 2) ? 'Gleich geht es zur Pistenwahl' : 'Warte auf den anderen Spieler') : camOn() ? 'Neigen zum Blättern, Arme hoch zum Nehmen' : tch() ? 'Pfeile antippen zum Blättern' : TV ? 'Pfeile zum Blättern, OK zum Nehmen' : (p.i ? 'A und D zum Blättern, E zum Nehmen' : 'Pfeiltasten zum Blättern, Enter zum Nehmen'); });
+    if (st === 'trail') { const r = world.routes[G.trail]; $('tname').textContent = r.name; $('tsym').innerHTML = SYM(r.diff); $('tdiff').textContent = r.D.name; $('tlen').textContent = r.len.toLocaleString('de-DE') + ' m'; $('tdrop').textContent = (r.top - r.bottom) + ' m'; $('tweek').hidden = r.id !== WK.route; $('trule').textContent = G.sport ? 'Fahr durch die Tore auf der blauen Linie. Jede tiefe Kniebeuge gibt Schub, wer nur steht, wird langsam.' : 'Fahr durch die Tore und bleib auf der blauen Linie. Tore, Linie und Tempo geben zusammen bis zu 1000 Punkte.'; $('tdots').innerHTML = world.routes.map((q, k) => '<button type="button" data-k="' + k + '" aria-label="' + q.name.replace(/"/g, '') + '" class="' + (k === G.trail ? 'on' : '') + '">' + SYM(q.diff) + '</button>').join(''); $('thint').textContent = camOn() ? 'Neigen zum Wechseln, Arme hoch zum Losfahren' : tch() ? 'Tippe auf ein Zeichen, um die Piste zu wechseln' : TV ? 'Pfeile zum Wechseln, OK zum Losfahren' : 'Pfeiltasten zum Wechseln, Enter zum Losfahren'; }
+    if (st === 'start') { const r = G.remote > G.t - 2; $('sgo').hidden = !(camOn()); $('scam').hidden = camOn() || !hasCam(); $('snote').textContent = r ? 'Kamera vom Laptop ist verbunden.' : link ? 'Kamera am Laptop öffnen: http://localhost:' + (location.port || 80) + '/kamera' : hasCam() ? 'Das Kamerabild bleibt auf diesem Gerät.' : 'Hier ist keine Kamera verfügbar. Spiele mit Tasten oder Touch.'; }
+  }
+  const tch = () => document.body.classList.contains('touch') || !TV && window.matchMedia('(pointer: coarse)').matches;
+  const hasCam = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  function err(e) { console.error(e); const n = e && e.name; $('snote').textContent = n === 'NotAllowedError' ? 'Die Kamera wurde nicht freigegeben. Erlaube sie im Browser und tippe noch einmal. In der Claude-App geht es nicht, nimm dort den Browser.' : n === 'NotFoundError' ? 'Es wurde keine Kamera gefunden.' : 'Die Kamera ließ sich nicht starten: ' + (e && e.message || e); }
+  async function startCam() { snd.init(); const b = $('scam'); b.disabled = true; try { tracker = new S.Tracker('lib/pose/'); tracker.onpose = a => feed(a); await tracker.start(t => { $('snote').textContent = t + ' …'; }); go('players'); } catch (e) { if (tracker) tracker.stop(); tracker = null; err(e); } b.disabled = false; }
+  function feed(a) { const now = performance.now() / 1000, solo = one(G.state); G.pose = a; a.forEach((q, i) => { if (q && i < 2 && (!solo || i === 0)) G.players[i].input.feed(q.l, q.w, q.a, now); }); }
+
+  function result() {
+    G.resT = G.t + 1.6; const R = G.route, ps = act(), m = (R.top - R.bottom) * G.n, tot = store.get('ski-hm', 0) + m; store.set('ski-hm', tot); $('rtrail').textContent = R.name;
+    const sc = ps.map(score), key = 'ski-best-' + R.id, best = store.get(key, 0), top = Math.max.apply(0, sc.map(q => q.sum)); let win = -1, ti;
+    if (G.n > 1) { const d = sc[0].sum - sc[1].sum; win = Math.abs(d) < 5 ? -1 : d > 0 ? 0 : 1; ti = win < 0 ? 'Unentschieden!' : 'Spieler ' + (win + 1) + ' gewinnt!'; } else ti = top > best && best > 0 ? 'Neuer Rekord!' : top + ' Punkte';
+    if (top > best) store.set(key, top); $('rteam').textContent = ti; $('rteam').style.color = win === 0 ? '#c9370f' : win === 1 ? COL[1] : '#1a8242';
+    $('rtot').textContent = (best ? 'Bisher bester Lauf auf dieser Piste: ' + best + ' Punkte. ' : '') + 'Gemeinsam ' + m + ' Höhenmeter gefahren, insgesamt ' + tot.toLocaleString('de-DE') + ' für euer Stronghold.';
+    $('rcards').innerHTML = ps.map((p, i) => { const q = sc[i], st = q.sum >= 700 ? 3 : q.sum >= 420 ? 2 : 1, bar = (n, v, mx, t) => '<div class="bar"><span>' + n + '</span><u><s style="width:' + clamp(v / mx * 100, 2, 100) + '%"></s></u><b>' + v + '</b><em>' + t + '</em></div>';
+      return '<article style="--c:' + COL[p.i] + '"' + (win === i ? ' class="win"' : '') + '><h3>' + (G.n > 1 ? 'Spieler ' + (i + 1) : 'Dein Lauf') + '<span>' + q.sum + '</span></h3><p class="stars">' + [1, 2, 3].map(k => '<svg viewBox="0 0 24 24" class="' + (k <= st ? 'on' : '') + '"><path d="M12 1.8l3.1 6.600 7.100.900-5.200 5 1.300 7.200L12 18l-6.300 3.500L7 14.300 1.800 9.300l7.100-.900z"/></svg>').join('') + '</p>'
+        + bar('Tore', q.gates, 420, q.got + ' von ' + R.ev.length + ' Toren und Hindernissen') + bar('Linie', q.line, 180, Math.round(q.kL * 100) + ' % auf der blauen Linie') + bar('Tempo', q.speed, 400, p.done ? fmt(p.time) + ' min, Spitze ' + Math.round(p.vmax * 3.6) + ' km/h' : 'nicht im Ziel')
+        + '<p class="vm">' + p.reps + (p.reps === 1 ? ' Kniebeuge, ' : ' Kniebeugen, ') + Math.round(p.squat) + ' s in der Hocke, ' + p.hops + (p.hops === 1 ? ' Sprung' : ' Sprünge') + '</p>' + (why(p) ? '' : '<form data-p="' + i + '"><input id="nick' + i + '" maxlength="16" autocomplete="off" placeholder="Spitzname" aria-label="Spitzname"><button type="submit">In die Rangliste</button></form>') + '</article>'; }).join(''); snd.ding(520, 5);
+    $('rwhy').textContent = why(ps[0]) && ps.every(why) ? 'Für die Rangliste: ' + why(ps[0]) : 'Name und Ergebnis sehen alle, die das Spiel öffnen können. Nimm einen Spitznamen.';
+    document.querySelectorAll('#rcards form').forEach(f => { const i = +f.getAttribute('data-p'), p = ps[i], inp = f.querySelector('input'), b = f.querySelector('button'); inp.value = store.get('ski-nick-' + i, ''); f.onsubmit = async ev => { ev.preventDefault(); const n = inp.value.trim(); if (!n) { inp.focus(); return; } b.disabled = true; b.textContent = 'Wird gespeichert'; try { store.set('ski-nick-' + i, n); await SkiBoard.save({ w: WK.key, r: R.id, n, p: sc[i].sum, t: p.time, g: sc[i].got + '/' + R.ev.length, h: p.reps, j: p.hops, tr: p.tr, at: new Date().toISOString() }); b.textContent = 'Eingetragen'; } catch (e) { console.error(e); b.disabled = false; b.textContent = 'Noch einmal versuchen'; $('rwhy').textContent = 'Das hat nicht geklappt: ' + e.message; } }; });
+    $('rhint').textContent = camOn() ? 'Arme hoch: nächste Piste. Nach links neigen: Umkleide.' : tch() ? '' : 'Enter: nächste Piste. Pfeil links: Umkleide.';
+  }
+  /* Ranglistenläufe: Wochenpiste, Sport-Stufe, mit Kamera, echte Mindestleistung. Liefert den Grund, falls nicht. */
+  const WK = SkiBoard.week(), minReps = R => Math.round(R.len / 60);
+  function why(p) { const R = G.route, w = world.routes.filter(r => r.id === WK.route)[0]; return R.id !== w.id ? 'Es zählt nur die Wochenpiste, diese Woche ' + w.name + '.' : !G.sport ? 'Es zählt nur die Stufe Sport.' : p.camT < p.time * 0.85 ? 'Es zählen nur Läufe mit Kamera.' : !p.done ? 'Der Lauf muss ins Ziel gehen.' : p.reps < minReps(R) ? 'Es braucht mindestens ' + minReps(R) + ' tiefe Kniebeugen, du hattest ' + p.reps + '.' : ''; }
+  async function board() {
+    const w = world.routes.filter(r => r.id === WK.route)[0], L = $('blist'); $('bweek').textContent = 'Woche ' + WK.nr + ': ' + w.name; $('brule').textContent = 'Stufe Sport, mit Kamera, mindestens ' + minReps(w) + ' tiefe Kniebeugen. Der beste Lauf der Woche zählt. Testbetrieb ohne Preisgeld.'; L.textContent = 'Wird geladen …';
+    try { const a = await SkiBoard.load(WK.key); L.textContent = ''; if (!a.length) { L.textContent = 'Noch kein Eintrag. Hol dir Platz 1!'; return; } a.slice(0, 20).forEach((e, i) => { const r = document.createElement('div'); r.className = 'br' + (i < 3 ? ' t' : ''); [i + 1, e.n, e.p + ' Punkte', fmt(e.t) + ' min', e.h + ' Hocken'].forEach(t => { const s = document.createElement('span'); s.textContent = t; r.appendChild(s); }); L.appendChild(r); }); }
+    catch (e) { L.textContent = SkiBoard.kind ? 'Die Rangliste ist gerade nicht erreichbar.' : 'Hier ist keine Rangliste verbunden. Öffne das Spiel angemeldet im Browser oder über den Laptop-Server.'; }
+  }
+  const fmt = t => Math.floor(t / 60) + ':' + ('0' + Math.floor(t % 60)).slice(-2);
+
+  /* ---------- Karte und Anzeigen ---------- */
+  let mb = null, mv = null; function miniBase() { const c = mb = document.createElement('canvas'); c.width = 220; c.height = 220; const g = c.getContext('2d'), R = G.route, xs = R.pts.map(p => p[0]), zs = R.pts.map(p => p[1]), x0 = Math.min.apply(0, xs), x1 = Math.max.apply(0, xs), z0 = Math.min.apply(0, zs), z1 = Math.max.apply(0, zs), k = 176 / Math.max(x1 - x0, z1 - z0); mv = { x: (x0 + x1) / 2, z: (z0 + z1) / 2, k }; const X = x => 110 + (x - mv.x) * k, Z = z => 110 + (z - mv.z) * k; g.fillStyle = '#10233a'; g.fillRect(0, 0, 220, 220); g.fillStyle = '#4a6384'; world.data.polys.forEach(p => { g.beginPath(); p[1].forEach(q => g.lineTo(X(q[0]), Z(q[1]))); g.fill(); }); g.strokeStyle = '#fff'; g.lineWidth = 6; g.lineJoin = g.lineCap = 'round'; g.beginPath(); R.pts.forEach(p => g.lineTo(X(p[0]), Z(p[1]))); g.stroke(); }
+  let hudT = 0; function hud() {
+    if (G.t - hudT < 0.08) return; hudT = G.t; $('time').textContent = fmt(G.runT || 0);
+    const g = $('mini').getContext('2d'); g.drawImage(mb, 0, 0); act().forEach(p => { g.fillStyle = COL[p.i]; g.strokeStyle = '#fff'; g.lineWidth = 4; g.beginPath(); g.arc(110 + (p.wx - mv.x) * mv.k, 110 + (p.wz - mv.z) * mv.k, 11, 0, 7); g.fill(); g.stroke(); });
+    act().forEach(p => { $('v' + p.i).textContent = Math.round(p.v * 3.6); const sc = score(p); $('t' + p.i).textContent = sc.gates + sc.line + ' Punkte, ' + p.reps + (p.reps === 1 ? ' Hocke' : ' Hocken'); if (p.pop < G.t) $('pop' + p.i).className = 'pop'; const e = G.route.ev[p.evi], q = $('cue' + p.i), dt = e ? (e.s - p.s) / Math.max(5, p.v) : 9; let c = ''; if (!p.done && e && e.t === 'd' && dt < 2.4) c = 'duck'; if (!p.done && e && e.t === 'j' && dt < 2.0) c = dt < 0.75 ? 'jump now' : 'jump'; if (!c && G.sport && !p.done && p.time > 4 && G.t - Math.max(p.repT, p.time < 5 ? G.t : 0) > 4.5 && p.ks < 0.4) c = 'pump'; if (q.className !== 'cue ' + c) { q.className = 'cue ' + c; q.textContent = c === 'duck' ? 'In die Hocke!' : c === 'pump' ? 'Runter und hoch = Schub' : c === 'jump' ? 'Gleich springen' : c ? 'Spring!' : ''; } });
+  }
+  const pip = [null, null]; let pipT = 0; function pips() {
+    if (G.t - pipT < 0.05) return; pipT = G.t; const on = camOn(); document.body.classList.toggle('cam', on); if (!on) return;
+    const n = one(G.state) ? 1 : G.n;
+    [0, 1].forEach(i => { const c = $('pip' + i); c.hidden = i >= n; if (i >= n) return; const q = G.pose && G.pose[i], a = q ? q.a : (n === 1 ? 16 / 9 : 8 / 9), h = 220, w = Math.round(h * a); if (Math.abs(c.width - w) > 2) { c.width = w; c.height = h; } S.drawSkeleton(c.getContext('2d'), c.width, h, G.players[i].input.lm, tracker && tracker.on ? tracker.cv[i] : null, COL[i]); });
+    [0, 1].forEach(i => { const r = G.players[i].input.okHold; document.querySelectorAll('[data-ring="' + i + '"]').forEach(e => { e.style.width = clamp(r, 0, 1) * 100 + '%'; }); });
+  }
+
+  /* ---------- Hauptschleife ---------- */
+  let last = 0; function frame(ts) {
+    requestAnimationFrame(frame); const now = ts / 1000, dt = clamp(now - last, 0.001, 0.05); quality(now - last); last = now; G.t += dt; const pn = performance.now() / 1000;
+    G.players.forEach((p, i) => { p.input.tick(pn); p.input.take().forEach(e => { if (i < G.n || G.state === 'players' || G.state === 'start') nav(i, e); }); });
+    const st = G.state;
+    if (st === 'count' || st === 'run') {
+      const o = Math.ceil(G.cnt); if (st === 'count') { G.cnt -= dt; const c = Math.ceil(G.cnt) - 1; if (o !== Math.ceil(G.cnt) && c >= 0) snd.ding(c ? 390 : 780); $('cnt').textContent = c > 0 ? c : 'Los!'; act().forEach(p => stepRun(p, dt)); if (G.cnt <= 0.45) go('run'); }
+      else { G.runT += dt; for (let k = 0; k < 2; k++) act().forEach(p => stepRun(p, dt / 2)); act().forEach(p => { if (p.wait && p.hopT > p.wait - 0.5 && G.t < p.wait) { p.jumps++; p.wait = 0; say(p, 'Riesensprung!', 'big'); snd.ding(590, 4); } }); G.route.ev.forEach(e => { if (e.bar) e.bar.rotation.x = e.wob ? Math.sin((G.t - e.wob) * 14) * Math.exp(-(G.t - e.wob) * 2.5) * 0.9 : 0; }); snd.wind(Math.max.apply(0, act().map(p => p.v)));
+        if (act().every(p => p.done) || G.endT && G.t > G.endT) { G.outT = G.outT || G.t + 2.2; if (G.t > G.outT) { G.outT = 0; go('result'); } } }
+      if (G.state === 'result') { drawOver(dt); } else { act().forEach((p, i) => chase(p, i, dt)); hud(); }
+    } else if (st === 'gear') { drawHut(dt); if (act().every(p => p.step > 2)) { G.gearT += dt; if (G.gearT > 1.8) go('trail'); } }
+    else { drawOver(dt); if (st === 'ready') { const ok = act().map(p => p.input.visible && p.input.full && Math.abs(p.input.steer) < 0.4); G.readyT = ok.every(Boolean) ? G.readyT + dt : Math.max(0, G.readyT - dt * 2); $('rdy').textContent = act().map((p, i) => (G.n > 1 ? 'Spieler ' + (i + 1) + ': ' : '') + (!p.input.visible ? 'nicht zu sehen' : !p.input.full ? 'Füße fehlen, geh zurück' : 'gut zu sehen')).join('  ·  '); $('rdyb').style.width = clamp(G.readyT / 1.5, 0, 1) * 100 + '%'; if (G.readyT > 1.5) go('gear'); } if (st === 'start' && G.t % 1 < dt) ui(); }
+    if ((ts / 33 | 0) % 2 === 0 && st !== 'gear') world.tick(G.t); pips(); if (link && G.t % 1 < dt) link.send({ t: 'mode', players: one(st) ? 1 : G.n });
+  }
+
+  /* ---------- Eingaben ---------- */
+  function bind() {
+    const K = { ArrowLeft: [0, 'l', 'left'], ArrowRight: [0, 'r', 'right'], ArrowDown: [0, 'd'], ArrowUp: [0, 'j', 'jump'], a: [1, 'l', 'left'], d: [1, 'r', 'right'], s: [1, 'd'], w: [1, 'j', 'jump'], e: [1, 'o', 'ok'] };
+    addEventListener('keydown', e => { if (e.target && e.target.tagName === 'INPUT') return; snd.init(); const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (e.keyCode === 10009 || k === 'Escape' || k === 'Backspace') { e.preventDefault(); return back(); } if (k === 'm') { snd.mute = !snd.mute; $('mute').textContent = snd.mute ? 'Ton an' : 'Ton aus'; return; }
+      if (k === 'Enter' || k === ' ') { e.preventDefault(); if (G.state === 'start') { const b = document.activeElement; if (b && b.click && b.closest && b.closest('.start')) return b.click(); return camOn() ? go('players') : go('players'); } if (G.state === 'run') return jump(G.players[0]); const g0 = G.state === 'gear' && G.n > 1 && G.players[0].step > 2 ? 1 : 0; return nav(g0, 'ok'); }
+      const m = K[k]; if (!m) return; e.preventDefault(); if (G.state === 'start') { const b = [].slice.call(document.querySelectorAll('.start button:not([hidden])')); if (m[2] && b.length) { const i = b.indexOf(document.activeElement); b[(i + (m[2] === 'left' ? b.length - 1 : 1)) % b.length].focus(); } return; }
+      let i = m[0]; if (G.state === 'gear' && i === 0 && G.n > 1 && G.players[0].step > 2) i = 1; if (G.n === 1) i = 0; const p = G.players[i]; if (m[1] in p.kb) p.kb[m[1]] = 1; if (m[2] && !(e.repeat && m[2] !== 'left' && m[2] !== 'right')) nav(i, m[2]); });
+    addEventListener('keyup', e => { const m = K[e.key.length === 1 ? e.key.toLowerCase() : e.key]; if (m) G.players.forEach(p => { if (m[1] in p.kb && (G.n === 1 || p.i === m[0])) p.kb[m[1]] = 0; }); });
+    addEventListener('blur', () => G.players.forEach(p => { p.kb = { l: 0, r: 0, d: 0 }; }));
+    $('scam').onclick = startCam; $('sgo').onclick = () => { snd.init(); go('players'); }; $('skey').onclick = () => { snd.init(); go('players'); }; $('np1').onclick = () => choose(1); $('np2').onclick = () => choose(2); $('lv0').onclick = () => level(0); $('lv1').onclick = () => level(1); $('tboard').onclick = $('rboardb').onclick = () => go('board'); $('bback').onclick = () => go('trail'); $('rdyskip').onclick = () => go('gear');
+    document.querySelectorAll('[data-nav]').forEach(b => { b.onclick = () => { const a = b.getAttribute('data-nav').split(' '); nav(+a[0], a[1]); }; }); $('tdots').onclick = e => { const b = e.target.closest('button'); if (b) { G.trail = +b.getAttribute('data-k'); world.ribbon(world.routes[G.trail]); ui(); } };
+    $('ragain').onclick = () => { G.resT = 0; go('trail'); }; $('rgear').onclick = () => go('gear'); $('back').onclick = back; $('mute').onclick = () => { snd.mute = !snd.mute; $('mute').textContent = snd.mute ? 'Ton an' : 'Ton aus'; };
+    document.querySelectorAll('[data-pad]').forEach(b => { const k = b.getAttribute('data-pad'), set = v => e => { e.preventDefault(); const p = G.players[0]; if (k === 'j') { if (v) nav(0, 'jump'); } else p.kb[k] = v; }; b.addEventListener('touchstart', set(1), { passive: false }); ['touchend', 'touchcancel'].forEach(t => b.addEventListener(t, set(0), { passive: false })); b.addEventListener('mousedown', set(1)); b.addEventListener('mouseup', set(0)); b.addEventListener('mouseleave', set(0)); }); addEventListener('touchstart', () => { document.body.classList.add('touch'); snd.init(); }, { passive: true }); addEventListener('contextmenu', e => { if (document.body.classList.contains('touch')) e.preventDefault(); }); addEventListener('resize', resize);
+  }
+
+  async function boot() {
+    const bar = t => { $('load').textContent = t; };
+    try {
+      bar('Pistendaten werden geladen'); const r = await fetch('data/liberty.json'); if (!r.ok) throw new Error('Pistendaten fehlen'); const data = await r.json(); if (document.fonts && document.fonts.load) await Promise.all([document.fonts.load('700 20px "Barlow Condensed"'), document.fonts.load('500 20px Barlow')]).catch(() => { });
+      bar('Der Berg wird aufgebaut'); await new Promise(q => setTimeout(q, 30));
+      ren = new T.WebGLRenderer({ canvas: $('c'), antialias: !low, powerPreference: 'high-performance' }); ren.setScissorTest(true); if (!ren.capabilities.isWebGL2) low = true; low = low || Math.min(innerWidth, innerHeight) < 500; pr = TV ? Math.min(1, 1280 / innerWidth) : Math.min(devicePixelRatio || 1, low ? 1.25 : 1.5);
+      world = G.world = new SkiWorld.World(data, low); over = new T.PerspectiveCamera(48, 1, 2, 9000); G.players = [new Player(0), new Player(1)]; hut = buildHut(); resize(); bind(); world.plant(null); G.trail = Math.max(0, world.routes.findIndex(r => r.id === 'dipsy')); go('start'); requestAnimationFrame(frame);
+      fetch('info').then(q => q.ok ? q.json() : null).then(j => { SkiBoard.init(!!(j && j.skiServer)); if (!j || !j.skiServer) return; link = new S.Link(m => { if (m.t === 'pose' && Array.isArray(m.p)) { G.remote = G.t; feed(m.p.slice(0, 2).map(S.unpack)); } if (m.t === 'key' && (m.i === 0 || m.i === 1) && ['left', 'right', 'ok', 'jump'].indexOf(m.k) >= 0) { if (G.state === 'start' && m.k === 'ok') go('players'); else nav(m.i, m.k); } }, () => ui()); ui(); }).catch(() => SkiBoard.init(false));
+    } catch (e) { console.error(e); bar('Das Spiel konnte nicht starten: ' + e.message); }
+  }
+  boot();
+})();

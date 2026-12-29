@@ -255,7 +255,7 @@
   Skier.prototype.eye = function () { const L = this.look; return 0.13 + L.size * (1.62 - 0.8 * (1 - L.leg)); };        // Augenhöhe auf dem Podest
   const bx = V(0, 0, 0), by = V(0, 0, 0), bz = V(0, 0, 0), bm = new T.Matrix4(), bm2 = new T.Matrix4(), Q = () => new T.Quaternion(), hold = (at, a, b, m) => { m.position.copy(at); m.quaternion.setFromUnitVectors(UP, vd.subVectors(b, a).normalize()); };
   const basis = (up, right) => { by.copy(up).normalize(); bx.copy(right).addScaledVector(by, -right.dot(by)).normalize(); bz.crossVectors(bx, by); return Q().setFromRotationMatrix(bm.makeBasis(bx, by, bz)); };
-  /* o: steer, crouch, armsUp, air, world (Körperpunkte), mirror, poles, dt */
+  /* o: steer, crouch, armsUp, air, world (Körperpunkte), mirror, poles, push 0..1, dt */
   Skier.prototype.pose = function (o) {
     let P = basePose(o.steer || 0, o.crouch || 0, o.armsUp, o.air); if (o.world) P = realPose(P, o.world, o.mirror);
     const lg = this.look.leg, hy = (P.hipL[1] + P.hipR[1]) / 2, dy = (hy - 0.1) * (1 - lg); NAMES.forEach(n => { if (/^kn/.test(n)) P[n][1] -= (P[n][1] - 0.1) * (1 - lg); else if (!/^an/.test(n)) P[n][1] -= dy; });   // Kinder haben kürzere Beine
@@ -276,7 +276,7 @@
       const qt = limb('th' + s, R['hip' + s], R['kn' + s], R['hip' + s].clone().applyMatrix4(M.pelvis), J['kn' + j], qP), qc = limb('ca' + s, R['kn' + s], R['an' + s], J['kn' + j], J['an' + j], qt); set('ft' + s, R['an' + s], J['an' + j], qc);
       hold(J['ha' + s], J['el' + s], J['ha' + s], B['gl' + s]); hold(J['an' + s], J['an' + s], J['kn' + s], B['cu' + s]);
       const f = B['ft' + s]; f.position.copy(J['an' + s]); f.position.y += 0.012; f.rotation.set(0, 0, o.mirror ? 0 : -(o.steer || 0) * 0.35);
-      const p = B['po' + s]; p.visible = !!o.poles; if (o.poles) { p.position.copy(J['ha' + s]); p.rotation.x = -(o.crouch || 0) * 1.0 - 0.25; }
+      const p = B['po' + s]; p.visible = !!o.poles; if (o.poles) { p.position.copy(J['ha' + s]); p.rotation.x = -(o.crouch || 0) * 1.0 - 0.25 - (o.push || 0) * 0.8; }
     });
   };
   window.SkiGear = { Skier, load, HELMETS, JACKETS, SKIS, tex, mat, gloss, shiny, add, merge, rbox, lathe, surf, ball, horn, M4, vmat, vgloss, once, ski };

@@ -20,14 +20,14 @@
     this.steer = 0; this.crouch = 0; this.visible = false; this.full = false;
     this.lm = null; this.world = null; this.okHold = 0;
     this.last = 0; this.hist = []; this.hRef = 0; this.tRef = 0; this.hipRef = null; this.ankRef = null;
-    this.locked = false; this.events = []; this.jumpT = 0; this.navT = 0; this.navDir = 0; this.okArmed = true; this.upT = -9;
+    this.locked = false; this.events = []; this.jumpT = 0; this.navT = 0; this.navDir = 0; this.okArmed = true; this.upT = -9; this.backHold = 0; this.backArmed = false;
     this.fs = new Euro(1.6, 2.5); this.fc = new Euro(2.0, 2.0);
   }
   PoseInput.prototype.emit = function (e) { if (this.events.length < 8) this.events.push(e); };
   PoseInput.prototype.take = function () { const e = this.events; this.events = []; return e; };
   PoseInput.prototype.recalibrate = function () { this.hist = []; this.hipRef = null; this.ankRef = null; };
   PoseInput.prototype.tick = function (now) {           // now in Sekunden
-    if (now - this.last > 0.7) { this.visible = false; this.full = false; this.steer *= 0.9; this.crouch *= 0.9; this.okHold = 0; this.lm = null; this.world = null; }
+    if (now - this.last > 0.7) { this.visible = false; this.full = false; this.steer *= 0.9; this.crouch *= 0.9; this.okHold = 0; this.backHold = 0; this.backArmed = false; this.lm = null; this.world = null; }
   };
   PoseInput.prototype.feed = function (lm, world, aspect, now) {
     if (!lm || lm.length < 29) return;
@@ -70,10 +70,15 @@
     if (up && this.okArmed) { this.okHold += dt / 0.7; if (this.okHold >= 1) { this.okHold = 0; this.okArmed = false; this.emit('ok'); } }
     if (!up) { this.okHold = 0; this.okArmed = true; }
 
+    // Hocke kurz halten = zurück. Erst nach dem Aufstehen zählt die nächste Hocke.
+    if (this.crouch < 0.25) this.backArmed = true;
+    if (this.backArmed && this.crouch > 0.6 && !up && Math.abs(this.steer) < 0.5) { this.backHold += dt / 0.5; if (this.backHold >= 1) { this.backHold = 0; this.backArmed = false; this.emit('back'); } }
+    else this.backHold = 0;
+
     // Stockschub: beide Hände schnell von Schulterhöhe nach unten
     const hands = (lm[15].y + lm[16].y) / 2;
     if (hands < S.y + 0.4 * T) this.upT = now;
-    else if (hands > H.y - 0.05 * T && now - this.upT < 0.45) { this.upT = -9; this.emit('push'); }
+    else if (hands > H.y - 0.05 * T && now - this.upT < 0.6) { this.upT = -9; this.emit('push'); }
 
     // Neigen = blättern, gehalten wird wiederholt
     const dir = up ? 0 : this.steer > 0.5 ? 1 : this.steer < -0.5 ? -1 : 0;

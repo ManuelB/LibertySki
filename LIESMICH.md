@@ -16,11 +16,11 @@ Ruckelt es am TV, spiel am Laptop (`http://localhost:8080`) und verbinde ihn per
 |---|---|---|
 | zur Seite neigen | blättern | lenken |
 | beide Arme hoch | bestätigen | |
-| tiefe Kniebeuge | | Schub, unter dem Bogen ducken |
+| tiefe Kniebeuge | in der Umkleide kurz halten: einen Schritt zurück | Schub, unter dem Bogen ducken |
 | springen | | über die Schanze |
-| beide Hände schnell nach unten | | Stockschub bei wenig Tempo |
+| beide Hände von Brusthöhe schnell nach unten | | Stockschub, macht bei jedem Tempo schneller |
 
-Tasten: Spieler 1 Pfeile und Enter, Spieler 2 A, D, S, W und E.
+Tasten: Spieler 1 Pfeile und Enter, Spieler 2 A, D, S, W und E. In der Umkleide geht es mit Pfeil runter bzw. S einen Schritt zurück.
 
 ## Punkte (höchstens 1000)
 

@@ -35,3 +35,6 @@ Die Rangliste im Heimnetz liegt in `rangliste.json` neben `start.py`.
 - Pisten, Lifte, Höhen: OpenSkiMap.org, © OpenStreetMap-Mitwirkende, ODbL. Das Gelände zwischen den Messpunkten ist interpoliert.
 - Körpererkennung: MediaPipe Pose (Google), Apache 2.0
 - 3D: three.js r128, MIT. Schrift: Barlow, OFL.
+- Figuren: Microsoft Rocketbox, `Female_Child_01`, MIT, © 2020 Microsoft. Umgewandelt und umgefärbt, Lizenztext in `spiel/data/LIZENZ-Rocketbox.txt`.
+- Bäume, Schnee, Fels, Himmel (`spiel/data/tex`): Poly Haven, CC0. Verwendet: `fir_tree_01`, `bark_willow`, `snow_02`, `rock_boulder_dry`, `winter_lake_01`, zu kleinen Texturen verrechnet.
+- Musik und Geräusche: werden im Browser erzeugt, es gibt keine Klangdateien.

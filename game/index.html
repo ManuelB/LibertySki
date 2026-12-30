@@ -80,7 +80,7 @@ article{border-top:.5rem solid var(--c);padding-top:.8rem}article h3{font-size:1
 <section class="scr load"><p id="load">Loading Liberty Ski</p></section>
 
 <section class="scr start"><div class="board"><h1>Liberty Ski</h1><p>Ski the real trails of Liberty Mountain Resort with your whole body.</p><div class="row"><button class="main" id="scam" type="button">Play with camera</button><button class="main" id="sgo" type="button" hidden>Let's go</button><button id="skey" type="button">Try without camera</button><button id="snet" type="button" hidden>Network mode</button></div><p class="note" id="snote"></p></div>
-<div id="ask" role="group" aria-label="Statistics"><p><b>For grown-ups:</b> may Google Analytics count how this game is played? Google then stores an ID in this browser and sees device type, rough location and results. No names, no camera images, no ads.</p><div class="row"><button id="askyes" type="button">Yes</button><button id="askno" type="button">No</button><a href="https://github.com/ManuelB/LibertySki#privacy" target="_blank" rel="noopener">Details</a></div></div><button id="stat" type="button"></button>
+<div id="ask" role="group" aria-label="Statistics"><p><b>For grown-ups:</b> may we count how this game is played? Google Analytics then stores an ID in this browser and sees device type, rough location and results. The maker of the game gets results, playing time and language, encrypted through public relays. No names, no camera images, no ads.</p><div class="row"><button id="askyes" type="button">Yes</button><button id="askno" type="button">No</button><a href="https://github.com/ManuelB/LibertySki#privacy" target="_blank" rel="noopener">Details</a></div></div><button id="stat" type="button"></button>
 <p class="src">Trail data: OpenSkiMap.org, © OpenStreetMap contributors (ODbL)</p></section>
 
 <section class="scr players"><div class="board pick"><h2>How many are skiing?</h2><div class="row"><button id="np1" type="button">1 player<span class="fill" data-ring="0"></span></button><button id="np2" type="button">2 players<span class="fill" data-ring="0"></span></button><button id="np3" type="button">Network mode<span class="fill" data-ring="0"></span></button></div><p class="note">Lean sideways to choose, raise both arms to confirm.</p></div></section>
@@ -90,7 +90,7 @@ article{border-top:.5rem solid var(--c);padding-top:.8rem}article h3{font-size:1
 
 <section class="scr level"><div class="board pick"><h2>How hard should it be?</h2><div class="row"><button id="lv0" type="button">Easy<span class="fill" data-ring="0"></span></button><button id="lv1" type="button">Sport<span class="fill" data-ring="0"></span></button></div><p class="note">Sport means: only deep squats and pole pushes make you fast. Warm up first and stop at once if you feel pain or dizziness.</p></div></section>
 
-<section class="scr board-s"><div class="sheet"><h2>Leaderboard</h2><div class="nm" id="bweek"></div><p id="brule"></p><div id="blist"></div><div class="row"><button class="main" id="bback" type="button">Back to the trails</button></div></div></section>
+<section class="scr board-s"><div class="sheet"><h2>Leaderboard</h2><div class="nm" id="bweek"></div><p id="brule"></p><p id="bpub" hidden><b>This leaderboard is public.</b> Everyone on the internet can see it, so use a pseudonym and not your real name. It comes from public Nostr relays, which see your IP address.</p><div id="blist"></div><div class="row"><button class="main" id="bback" type="button">Back to the trails</button><button id="bdel" type="button" hidden>Remove my entries</button></div></div></section>
 
 <section class="scr ready"><div class="board"><h2>Stand in front of the camera</h2><p>Step back about 2 to 3 metres until your head and feet are visible. <span class="duo">Two players: side by side, each in their own half of the picture. </span>Clear furniture and rug edges out of the way.</p><p id="rdy"></p><div class="track"><i id="rdyb"></i></div><div class="row"><button id="rdyskip" type="button">Continue</button></div></div></section>
 
@@ -115,6 +115,7 @@ article{border-top:.5rem solid var(--c);padding-top:.8rem}article h3{font-size:1
 <script src="js/pose.js"></script>
 <script src="js/skier.js"></script>
 <script src="js/world.js"></script>
+<script src="js/nostr.js"></script>
 <script src="js/board.js"></script>
 <script src="js/p2p.js"></script>
 <script src="js/net.js"></script>

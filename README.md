@@ -95,13 +95,15 @@ If the TV cannot connect, a firewall is usually blocking port 8080. On Ubuntu, r
 
 ## Leaderboard
 
+On the [website](https://manuelb.github.io/LibertySki/), the leaderboard of the week is public. After a run on the trail of the week, enter a name and choose "Add to leaderboard". **Everyone on the internet can see it: use a pseudonym, not your real name.** "Remove my entries" on the leaderboard takes back everything that was added from your browser. There is no server behind it. Results travel through public [Nostr](https://nostr.com) relays and can be forged; the game only sorts out impossible ones.
+
 The leaderboard on your home network is stored in `leaderboard.json` next to `start.py`.
 
 ## Privacy
 
 **The game itself** has no accounts and no ads. Body detection runs in your browser, and the camera image stays on your device unless you join an online room. Nicknames, best results and settings are stored in your browser. The website is hosted by GitHub, which sees your IP address like any web host. What others can see in network mode is described under [Playing online together](#playing-online-together).
 
-**Statistics** exist only on the [website](https://manuelb.github.io/LibertySki/), never with `start.py` or in copies of this repository. They use Google Analytics, set up in [`game/js/analytics.js`](game/js/analytics.js). The start screen asks a grown-up first. Without a "Yes", nothing is loaded from Google Analytics and no cookie is set. The game is the same either way. The answer is stored in the browser and can be changed at any time with the "Statistics" button on the start screen. "No" also deletes the cookies.
+**Statistics** exist only on the [website](https://manuelb.github.io/LibertySki/), never with `start.py` or in copies of this repository. They use Google Analytics and the maker's own [Crypto Manager](https://github.com/ManuelB/crypto-manager), set up in [`game/js/analytics.js`](game/js/analytics.js). The start screen asks a grown-up first. Without a "Yes", nothing is loaded from Google Analytics, nothing is sent to Crypto Manager and no cookie is set. The game is the same either way. The answer is stored in the browser and can be changed at any time with the "Statistics" button on the start screen. "No" also deletes the cookies and the IDs.
 
 After a "Yes", Google Analytics receives:
 
@@ -115,13 +117,20 @@ After a "Yes", Google Analytics receives:
 
 It never receives nicknames, room codes, camera images, body positions or leaderboard entries. Google signals, personalised ads and everything else related to ads are switched off. Google's script runs in an empty frame of its own, so it cannot read along in the game. [How Google uses information from sites that use its services](https://policies.google.com/technologies/partner-sites)
 
-Google also processes this data in the U.S. The legal basis is your consent. Responsible for the website: Manuel Blechschmidt, contact through [GitHub issues](https://github.com/ManuelB/LibertySki/issues).
+Crypto Manager receives visits, playing time, language, whether it is a touch device, the website you came from (only its name), the wallet address from an affiliate link if you used one, and for every finished run level, points and seconds. A random ID in the browser tells players apart. All of this is encrypted, and only the maker of the game can read it. It never receives nicknames, room codes, camera images or body positions.
+
+**The public leaderboard** is only loaded when you open it or add a run. An entry consists of the name you enter, points, time, squats and jumps, and everyone can read it. "Remove my entries" asks the relays to delete them, but somebody may have made copies.
+
+Crypto Manager and the leaderboard use four public relays: nos.lol, relay.primal.net, nostr.mom and offchain.pub. They see your IP address and delete the data after about 100 days. The maker of the game keeps the statistics longer.
+
+Google also processes its data in the U.S. The legal basis is your consent. Responsible for the website: Manuel Blechschmidt, contact through [GitHub issues](https://github.com/ManuelB/LibertySki/issues).
 
 ## Sources and licences
 
 - Trails, lifts and elevation: OpenSkiMap.org, © OpenStreetMap contributors, [ODbL](https://opendatacommons.org/licenses/odbl/). The terrain between the data points is interpolated.
 - Body detection: MediaPipe Pose (Google), Apache 2.0
 - Introducing players to each other: Trystero 0.27.0 with noble-secp256k1, MIT
+- Statistics and public leaderboard: [Crypto Manager SDK](https://github.com/ManuelB/crypto-manager) with nostr-tools (Unlicense), noble and scure (MIT). To update it, build it there and copy `dist/sdk/tracker.js` to `game/lib/crypto-manager.js`
 - 3D: three.js r128, MIT. Font: Barlow, OFL.
 - Characters: Microsoft Rocketbox, `Female_Child_01`, MIT, © 2020 Microsoft. Converted and recoloured.
 - Trees, snow, rock and sky (`game/data/tex`): Poly Haven, CC0. Based on `fir_tree_01`, `bark_willow`, `snow_02`, `rock_boulder_dry` and `winter_lake_01`, baked into small textures.

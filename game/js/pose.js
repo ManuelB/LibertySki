@@ -1,11 +1,11 @@
-/* Körpersteuerung: aus 33 Körperpunkten werden Lenken, Hocke, Sprung, Arme hoch, Stockschub.
-   Bewusst ohne moderne Syntax wie ?. oder ??, damit ältere Samsung-TVs (Chromium 69+) sie verstehen. */
+/* Body control: turns 33 body points into steering, squat, jump, arms up and pole push.
+   Deliberately without modern syntax such as ?. or ??, so older Samsung TVs (Chromium 69+) can parse it. */
 (function () {
   'use strict';
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
-  // Glättung: ruhig bei wenig Bewegung, schnell bei viel Bewegung (One-Euro-Filter)
+  // Smoothing: calm with little movement, quick with a lot of movement (one euro filter)
   function Euro(minCut, beta) { this.c = minCut; this.b = beta; this.x = null; this.dx = 0; }
   Euro.prototype.f = function (x, dt) {
     if (this.x === null) { this.x = x; return x; }
@@ -15,7 +15,7 @@
     return this.x;
   };
 
-  /* Ein Spieler. feed() bekommt die Punkte, danach stehen steer, crouch usw. bereit. */
+  /* One player. feed() takes the points, afterwards steer, crouch etc. are ready. */
   function PoseInput() {
     this.steer = 0; this.crouch = 0; this.visible = false; this.full = false;
     this.lm = null; this.world = null; this.okHold = 0;
@@ -26,7 +26,7 @@
   PoseInput.prototype.emit = function (e) { if (this.events.length < 8) this.events.push(e); };
   PoseInput.prototype.take = function () { const e = this.events; this.events = []; return e; };
   PoseInput.prototype.recalibrate = function () { this.hist = []; this.hipRef = null; this.ankRef = null; };
-  PoseInput.prototype.tick = function (now) {           // now in Sekunden
+  PoseInput.prototype.tick = function (now) {           // now in seconds
     if (now - this.last > 0.7) { this.visible = false; this.full = false; this.steer *= 0.9; this.crouch *= 0.9; this.okHold = 0; this.backHold = 0; this.backArmed = false; this.lm = null; this.world = null; }
   };
   PoseInput.prototype.feed = function (lm, world, aspect, now) {
@@ -41,7 +41,7 @@
     if (T < 0.03) return;
     this.visible = true; this.full = feet; this.lm = lm; this.world = world;
 
-    // Referenzgröße im Stand: hoher Wert der letzten Sekunden
+    // Reference height when standing: a high value of the last seconds
     const h = (feet ? A.y : H.y + T * 1.55) - S.y;
     if (!this.locked) {
       this.hist.push([h, T]); if (this.hist.length > 150) this.hist.shift();
@@ -51,62 +51,62 @@
     else if (h > this.hRef * 0.93) this.hRef += (h - this.hRef) * 0.004;
     const hRef = this.hRef || h, tRef = this.tRef || T;
 
-    // Lenken: Neigung des Körpers. Die eigene rechte Seite liegt im Kamerabild links, daher das Minus.
+    // Steering: how far the body leans. Your right side is on the left in the camera image, hence the minus.
     const tilt = feet ? -(S.x - A.x) / hRef / 0.20 : -(S.x - H.x) / tRef / 0.32;
     const dead = Math.abs(tilt) < 0.14 ? 0 : (Math.abs(tilt) - 0.14) / 0.86 * Math.sign(tilt);
     this.steer = clamp(this.fs.f(dead, dt), -1, 1);
 
-    // Hocke
+    // squat
     this.crouch = clamp(this.fc.f(clamp((1 - h / hRef - 0.09) / 0.23, 0, 1), dt), 0, 1);
 
-    // Sprung: Hüfte und Füße gehen gemeinsam nach oben
+    // Jump: hips and feet go up together
     if (this.hipRef === null) { this.hipRef = H.y; this.ankRef = A.y; }
     const rise = (this.hipRef - H.y) / tRef, footRise = feet ? (this.ankRef - A.y) / tRef : rise;
     if (rise > 0.16 && footRise > 0.07 && now - this.jumpT > 0.8) { this.jumpT = now; this.emit('jump'); }
     if (this.crouch < 0.25 && rise < 0.1) { const k = clamp(dt / 1.5, 0, 1); this.hipRef += (H.y - this.hipRef) * k; this.ankRef += (A.y - this.ankRef) * k; }
 
-    // Arme hoch halten = bestätigen
+    // Holding both arms up = confirm
     const up = lm[15].y < lm[0].y - 0.08 * tRef && lm[16].y < lm[0].y - 0.08 * tRef;
     if (up && this.okArmed) { this.okHold += dt / 0.7; if (this.okHold >= 1) { this.okHold = 0; this.okArmed = false; this.emit('ok'); } }
     if (!up) { this.okHold = 0; this.okArmed = true; }
 
-    // Hocke kurz halten = zurück. Erst nach dem Aufstehen zählt die nächste Hocke.
+    // Holding a squat briefly = back. The next squat only counts after standing up.
     if (this.crouch < 0.25) this.backArmed = true;
     if (this.backArmed && this.crouch > 0.6 && !up && Math.abs(this.steer) < 0.5) { this.backHold += dt / 0.5; if (this.backHold >= 1) { this.backHold = 0; this.backArmed = false; this.emit('back'); } }
     else this.backHold = 0;
 
-    // Stockschub: beide Hände schnell von Schulterhöhe nach unten
+    // Pole push: both hands quickly down from shoulder height
     const hands = (lm[15].y + lm[16].y) / 2;
     if (hands < S.y + 0.4 * T) this.upT = now;
     else if (hands > H.y - 0.05 * T && now - this.upT < 0.6) { this.upT = -9; this.emit('push'); }
 
-    // Neigen = blättern, gehalten wird wiederholt
+    // Leaning = browse, holding it repeats
     const dir = up ? 0 : this.steer > 0.5 ? 1 : this.steer < -0.5 ? -1 : 0;
     if (dir && (dir !== this.navDir || now - this.navT > 1.0)) { this.navT = now; this.navDir = dir; this.emit(dir > 0 ? 'right' : 'left'); }
     if (Math.abs(this.steer) < 0.25) this.navDir = 0;
   };
 
-  /* Kamera und Erkennung. Bei zwei Spielern bekommt jede Bildhälfte eine eigene Erkennung,
-     so kann niemand die Figur des anderen übernehmen. */
+  /* Camera and detection. With two players each half of the image gets its own detector,
+     so nobody can take over the other one's character. */
   function Tracker(base) {
     this.base = base; this.players = 1; this.det = []; this.on = false; this.onpose = null;
     this.video = document.createElement('video'); this.video.muted = true; this.video.setAttribute('playsinline', '');
     this.cv = [0, 1].map(() => document.createElement('canvas')); this.fps = 0;
   }
   const CAMERA = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, facingMode: 'user' };
-  Tracker.prototype.start = async function (status, ready) {      // ready: schon geöffnete Kamera, sonst wird sie hier geöffnet
-    status('Kamera wird geöffnet');
+  Tracker.prototype.start = async function (status, ready) {      // ready: a camera that is already open, otherwise it is opened here
+    status('Opening the camera');
     const stream = ready || await navigator.mediaDevices.getUserMedia({ audio: false, video: CAMERA });
     this.stream = stream; this.video.srcObject = stream; await this.video.play();
-    status('Körpererkennung wird geladen');
-    if (!window.Pose) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = this.base + 'pose.js'; s.onload = ok; s.onerror = () => no(new Error('Körpererkennung nicht gefunden')); document.head.appendChild(s); });
+    status('Loading body detection');
+    if (!window.Pose) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = this.base + 'pose.js'; s.onload = ok; s.onerror = () => no(new Error('Body detection not found')); document.head.appendChild(s); });
     await this.need(1);
     this.on = true; this.loop();
   };
   Tracker.prototype.stop = function () { this.on = false; if (this.stream) this.stream.getTracks().forEach(t => t.stop()); };
-  // Modelldateien liegen als JSON (base64) bereit, weil manche Webhoster die Originalformate nicht ausliefern
+  // Model files are stored as JSON (base64) because some web hosts do not serve the original formats
   const PACKED = ['pose_landmark_lite.tflite', 'pose_solution_packed_assets.data', 'pose_web.binarypb'], urls = {};
-  async function assets(base) { await Promise.all(PACKED.map(async n => { if (urls[n]) return; const r = await fetch(base + n.replace('.', '_') + '.json'); if (!r.ok) throw new Error('Modelldatei fehlt: ' + n); const b = atob((await r.json())[0].base64), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); urls[n] = URL.createObjectURL(new Blob([a], { type: 'application/octet-stream' })); })); }
+  async function assets(base) { await Promise.all(PACKED.map(async n => { if (urls[n]) return; const r = await fetch(base + n.replace('.', '_') + '.json'); if (!r.ok) throw new Error('Model file missing: ' + n); const b = atob((await r.json())[0].base64), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); urls[n] = URL.createObjectURL(new Blob([a], { type: 'application/octet-stream' })); })); }
   Tracker.prototype.need = async function (n) {
     await assets(this.base);
     while (this.det.length < n) {
@@ -124,7 +124,7 @@
         lastT = v.currentTime;
         const n = this.players, W = v.videoWidth, H = v.videoHeight, sw = W / n, out = [];
         for (let i = 0; i < n; i++) {
-          // Spieler 1 steht links vor dem Bildschirm, im ungespiegelten Kamerabild also rechts
+          // Player 1 stands on the left in front of the screen, so on the right in the unmirrored camera image
           const c = this.cv[i], sx = n === 2 ? (i === 0 ? sw : 0) : 0, h = 384, w = Math.round(h * sw / H);
           if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
           c.getContext('2d').drawImage(v, sx, 0, sw, H, 0, 0, w, h);
@@ -141,7 +141,7 @@
   };
 
   const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28], [27, 31], [28, 32]];
-  /* Zeichnet Kamerabild (falls vorhanden) und Skelett gespiegelt */
+  /* Draws the camera image (if there is one) and the skeleton, mirrored */
   function drawSkeleton(ctx, w, h, lm, img, color) {
     ctx.save(); ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#10233a'; ctx.fillRect(0, 0, w, h);
     ctx.translate(w, 0); ctx.scale(-1, 1);
@@ -156,7 +156,7 @@
     ctx.restore();
   }
 
-  /* Verbindung zum kleinen Laptop-Server: Kameraseite sendet, TV empfängt */
+  /* Connection to the small laptop server: the camera page sends, the TV receives */
   function Link(onmsg, onstate) {
     this.ok = false; this.ws = null; const self = this;
     const open = () => {
@@ -170,7 +170,7 @@
   }
   Link.prototype.send = function (o) { if (this.ok && this.ws.bufferedAmount < 60000) this.ws.send(JSON.stringify(o)); };
 
-  // Kompaktes Format fürs Netz: nur Punkte, nie Bilder
+  // Compact network format: points only, never images
   const r3 = v => Math.round(v * 1000) / 1000;
   const pack = p => p ? { a: r3(p.a), l: [].concat.apply([], p.l.map(q => [r3(q.x), r3(q.y), Math.round((q.v === undefined ? 1 : q.v) * 100) / 100])), w: p.w ? [].concat.apply([], p.w.map(q => [r3(q.x), r3(q.y), r3(q.z)])) : null } : null;
   const three = (a, k) => { const o = []; for (let i = 0; i + 2 < a.length; i += 3) { const p = { x: +a[i], y: +a[i + 1] }; p[k] = +a[i + 2]; o.push(p); } return o; };

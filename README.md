@@ -1,0 +1,99 @@
+# Liberty Ski
+
+A 3D ski game you control with your whole body. A webcam watches you lean, squat, jump and push with your arms, and your character does the same on the real trails of Liberty Mountain Resort in Pennsylvania.
+
+**[Play it in your browser](https://manuelb.github.io/LibertySki/)**, no installation needed. It also works with keyboard or touch if you have no camera.
+
+![Skiing through the gates along the blue line](docs/screenshots/run.jpg)
+
+| | |
+|---|---|
+| ![Dressing room with two characters choosing skis](docs/screenshots/dressing-room.jpg) **Dressing room:** choose helmet, jacket and skis | ![Trail choice with a view of the mountain](docs/screenshots/trail-choice.jpg) **Eight real trails** from OpenSkiMap |
+| ![Split screen with two skiers](docs/screenshots/two-players.jpg) **Two players** on one screen | ![Five people skiing the same trail online](docs/screenshots/online.jpg) **Up to five people online** with video and voice (the green pictures are a test image in place of the webcams) |
+
+![Result screen with points for gates, line and speed](docs/screenshots/result.jpg)
+
+## Two ways to play
+
+| | In the browser | With `start.py` on your own computer |
+|---|---|---|
+| One or two players on one screen | yes | yes |
+| Body control with the webcam | yes | yes |
+| Up to five people online with video and voice | no | yes |
+| Leaderboard | no | yes |
+| TV shows the game, laptop camera controls it | no | yes |
+
+The browser version is a static page on GitHub Pages. Playing online and the leaderboard need a small server, and that is what `start.py` provides. It only needs Python 3, no other packages.
+
+```sh
+git clone https://github.com/ManuelB/LibertySki.git
+cd LibertySki
+python3 start.py
+```
+
+Then open `http://localhost:8080`.
+
+The camera image never leaves your device unless you join an online room.
+
+## Moves
+
+| Move | In the menu | On the trail |
+|---|---|---|
+| lean sideways | browse | steer |
+| raise both arms | confirm | |
+| deep squat | in the dressing room, hold briefly: one step back | push for more speed, duck under the arch |
+| jump | | over the ramp |
+| both hands quickly down from chest height | | pole push, makes you faster at any speed |
+
+Keys: player 1 uses the arrow keys and Enter, player 2 uses A, D, S, W and E. In the dressing room, arrow down or S goes one step back.
+
+Warm up first, clear some space around you, and stop at once if you feel pain or dizziness.
+
+## Points (1000 at most)
+
+Gates and obstacles 420, blue line 180, speed 400. Speed only counts in proportion to how well you follow the course.
+
+## Playing online together
+
+Up to five devices ski the same trail at the same time, one person per device. Everyone can see and talk to each other.
+
+1. Run `python3 start.py`, open `http://localhost:8080` and choose "Play online together"
+2. Enter a nickname, choose "Open a new room", and allow camera and microphone
+3. Send the link from the room to the others. Whoever opened the room picks level and trail and starts the race
+
+**On the same Wi-Fi:** the others open `https://<address of the laptop>:8443`. The `s` matters, otherwise the browser blocks camera and microphone. The certificate is self-signed, so the browser warns you the first time. Accepting it once is enough. If a firewall blocks the port on Ubuntu, run `sudo ufw allow 8443/tcp`.
+
+**Over the internet:** the laptop needs a public HTTPS address. The easiest way is `cloudflared` by Cloudflare, which works without an account: `cloudflared tunnel --url http://localhost:8080`. Everyone then opens the `https://` address it prints, including the laptop itself. While the tunnel is running, anyone who knows the address can reach the game. A room can only be entered with its code. The path from the laptop to the TV stays closed from outside.
+
+Video, voice and game state travel encrypted and directly between the devices (WebRTC). `start.py` only introduces them to each other. If the direct path fails, the game state goes through `start.py` instead, but video and voice are missing. When devices from the internet take part, the browser asks a Google STUN server for its own address. This does not happen on a home network. Strict company or mobile networks need a TURN server, which you can add in a file called `net.json` next to `start.py`:
+
+```json
+{ "iceServers": [{ "urls": "stun:stun.example.org" }, { "urls": "turn:turn.example.org", "username": "name", "credential": "secret" }] }
+```
+
+A TV can take part and see and hear the others, but does not send video or voice itself. It is better to play on the laptop and connect it by HDMI.
+
+## Playing on a Samsung TV
+
+The TV shows the game while the laptop watches you with its webcam. Both must be on the same Wi-Fi.
+
+1. Run `python3 start.py` on the laptop
+2. Open `http://localhost:8080/camera` in Chrome on the laptop and click "Start camera"
+3. Open the "Internet" app on the TV and enter the address shown on the laptop, for example `http://192.168.1.20:8080`
+
+If the TV cannot connect, a firewall is usually blocking port 8080. On Ubuntu, run `sudo ufw allow 8080/tcp`. If the game stutters on the TV, play on the laptop and connect it to the TV by HDMI.
+
+## Leaderboard
+
+The leaderboard on your home network is stored in `leaderboard.json` next to `start.py`.
+
+## Sources and licences
+
+- Trails, lifts and elevation: OpenSkiMap.org, © OpenStreetMap contributors, [ODbL](https://opendatacommons.org/licenses/odbl/). The terrain between the data points is interpolated.
+- Body detection: MediaPipe Pose (Google), Apache 2.0
+- 3D: three.js r128, MIT. Font: Barlow, OFL.
+- Characters: Microsoft Rocketbox, `Female_Child_01`, MIT, © 2020 Microsoft. Converted and recoloured.
+- Trees, snow, rock and sky (`game/data/tex`): Poly Haven, CC0. Based on `fir_tree_01`, `bark_willow`, `snow_02`, `rock_boulder_dry` and `winter_lake_01`, baked into small textures.
+- Music and sounds are synthesised in the browser, there are no sound files.
+
+The licence texts are in [`licenses`](licenses). This is a private hobby project and is not affiliated with Liberty Mountain Resort.

@@ -1,10 +1,10 @@
-/* Zusammen im Netz: ein Raum mit bis zu fünf Geräten.
-   Der Server vermittelt nur. Bild, Ton und Spielstand laufen per WebRTC direkt zwischen den Geräten, jeder mit jedem.
-   Bewusst ohne ?. und ??, wie in pose.js, damit ältere Fernseher die Datei verstehen. */
+/* Playing online together: a room for up to five devices.
+   The server only does the introductions. Video, voice and game state go directly between the devices over WebRTC, everyone with everyone.
+   Deliberately without ?. and ??, as in pose.js, so older TVs can parse the file. */
 (function () {
   'use strict';
   const COLORS = ['#ff5a2c', '#1f5fff', '#1f9d4d', '#a63fd1', '#d99a00'];
-  const WHY = { code: 'Diesen Raum gibt es nicht. Prüf den Code.', full: 'Der Raum ist voll, es passen fünf hinein.', busy: 'Gerade sind zu viele Räume offen.' };
+  const WHY = { code: 'This room does not exist. Check the code.', full: 'The room is full, it holds five.', busy: 'Too many rooms are open right now.' };
   const cleanName = s => String(s || '').replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 16);
 
   /* on: { change(), msg(peer, m), pos(peer, a), open(peer), leave(peer), lost(text) } */
@@ -17,26 +17,26 @@
   Object.defineProperty(P, 'isHost', { get() { return this.id > 0 && this.id === this.host; } });
   P.list = function () { return Array.from(this.peers.values()).sort((a, b) => a.slot - b.slot); };
 
-  /* Raum öffnen (ohne Code) oder beitreten. Löst auf, sobald der Server uns aufgenommen hat. */
+  /* Open a room (without a code) or join one. Resolves as soon as the server has let us in. */
   P.enter = function (code, name) {
-    this.name = cleanName(name) || 'Gast'; this.want = code; const self = this;
+    this.name = cleanName(name) || 'Guest'; this.want = code; const self = this;
     return new Promise((ok, no) => {
-      let ws; try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/netz'); } catch (e) { return no(e); }
+      let ws; try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/net'); } catch (e) { return no(e); }
       self.ws = ws; let done = false; const fail = t => { if (!done) { done = true; self.ws = null; ws.close(); no(new Error(t)); } };
       ws.onopen = () => ws.send(JSON.stringify({ t: code ? 'join' : 'open', code, name: self.name, key: self.key }));
       ws.onmessage = e => {
         let m; try { m = JSON.parse(e.data); } catch (x) { return; }
-        if (m.t === 'error') return fail(WHY[m.why] || 'Das hat nicht geklappt.');
+        if (m.t === 'error') return fail(WHY[m.why] || 'That did not work.');
         if (m.t === 'joined') { done = true; self.tries = 0; self.code = m.code; self.id = m.id; self.slot = m.slot; self.name = m.name; self.host = m.host; m.peers.forEach(p => self.add(p, true)); clearInterval(self.beat); self.beat = setInterval(() => self.raw({ t: 'ping' }), 15000); ok(); self.on.change(); return; }
         self.signal(m);
       };
-      ws.onclose = () => { if (!done) return fail('Der Server ist nicht erreichbar.'); if (self.ws === ws) self.dropped(); };
+      ws.onclose = () => { if (!done) return fail('The server cannot be reached.'); if (self.ws === ws) self.dropped(); };
     });
   };
-  /* Die Vermittlung ist weg: ein paar Mal still neu anklopfen, so lange läuft das Spiel weiter */
+  /* The signalling connection is gone: quietly knock again a few times, the game keeps running meanwhile */
   P.dropped = function () {
     const self = this; clearInterval(this.beat); this.ws = null; if (!this.id) return;
-    if (this.tries++ > 8) { const t = 'Die Verbindung zum Raum ist abgerissen.'; this.leave(); return this.on.lost(t); }
+    if (this.tries++ > 8) { const t = 'The connection to the room was lost.'; this.leave(); return this.on.lost(t); }
     setTimeout(() => { if (!self.id || self.ws) return; const old = self.list(); self.enter(self.code, self.name).then(() => { old.forEach(p => self.drop(p)); self.on.change(); }, () => { self.ws = null; self.dropped(); }); }, 1500);
   };
   P.raw = function (o) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(o)); };
@@ -45,23 +45,23 @@
     if (m.host) this.host = m.host;
     if (m.t === 'peer') { this.add(m.peer, false); this.on.change(); }
     else if (m.t === 'leave') { const p = this.peers.get(m.id); if (p) this.drop(p); this.on.change(); }
-    else if (m.t === 'sig') { const p = this.peers.get(m.from); if (!p || !m.d) return; if (m.d.m) this.got(p, m.d.m); else if (p.pc) p.queue = p.queue.then(() => this.negotiate(p, m.d)).catch(e => console.warn('Verbindung zu ' + p.name, e)); }
+    else if (m.t === 'sig') { const p = this.peers.get(m.from); if (!p || !m.d) return; if (m.d.m) this.got(p, m.d.m); else if (p.pc) p.queue = p.queue.then(() => this.negotiate(p, m.d)).catch(e => console.warn('Connection to ' + p.name, e)); }
   };
 
-  /* ---------- eine Verbindung ---------- */
+  /* ---------- one connection ---------- */
   P.add = function (d, offer) {
-    const self = this, p = { id: d.id, slot: d.slot, name: cleanName(d.name) || 'Gast', color: COLORS[d.slot] || '#888', stream: null, state: 'new', offer, talk: 0, mic: true, cam: false, queue: Promise.resolve(), wait: [], info: {} };
+    const self = this, p = { id: d.id, slot: d.slot, name: cleanName(d.name) || 'Guest', color: COLORS[d.slot] || '#888', stream: null, state: 'new', offer, talk: 0, mic: true, cam: false, queue: Promise.resolve(), wait: [], info: {} };
     const twin = this.peers.get(d.id); if (twin) this.drop(twin); this.peers.set(p.id, p);
     if (!window.RTCPeerConnection) { p.state = 'none'; p.met = true; setTimeout(() => self.on.open(p), 0); return; }
     const pc = p.pc = new RTCPeerConnection({ iceServers: Array.isArray(d.ice) ? d.ice : [], bundlePolicy: 'max-bundle', sdpSemantics: 'unified-plan' });
-    // Feste Kanalnummern, so müssen beide Seiten nichts aushandeln. pos darf Nachrichten verlieren, neue sind wichtiger
+    // Fixed channel numbers, so neither side has to negotiate. pos may lose messages, newer ones matter more
     p.ctl = pc.createDataChannel('ctl', { negotiated: true, id: 0 }); p.pos = pc.createDataChannel('pos', { negotiated: true, id: 1, ordered: false, maxRetransmits: 0 });
     p.ctl.onopen = () => self.hello(p); p.ctl.onmessage = e => self.parse(p, e.data); p.pos.onmessage = e => self.parse(p, e.data);
     pc.ontrack = e => { if (!p.stream) p.stream = new MediaStream(); p.stream.addTrack(e.track); self.on.change(); };
     pc.onicecandidate = e => { if (e.candidate) self.sig(p, { ice: e.candidate }); };
     pc.oniceconnectionstatechange = () => { const s = pc.iceConnectionState; p.state = s; if (s === 'failed' && p.offer && (p.again = (p.again || 0) + 1) < 4) self.offer(p, true); self.on.change(); };
     if (offer) { pc.addTransceiver('audio', { direction: 'sendrecv' }); pc.addTransceiver('video', { direction: 'sendrecv' }); p.queue = p.queue.then(() => self.offer(p)).catch(e => console.warn(e)); }
-    // Klappt der direkte Weg nicht, läuft wenigstens der Spielstand über den Server
+    // If the direct path fails, at least the game state travels through the server
     p.timer = setTimeout(() => self.hello(p), 9000);
   };
   P.hello = function (p) { clearTimeout(p.timer); if (p.met || this.peers.get(p.id) !== p) return; p.met = true; this.sendTo(p, { t: 'av', mic: this.micOn && !!this.audio, cam: this.camOn && !!this.video }); this.on.open(p); this.on.change(); };
@@ -73,16 +73,16 @@
       if (d.sdp.type === 'offer') { pc.getTransceivers().forEach(t => { if (t.direction === 'recvonly') t.direction = 'sendrecv'; }); await this.media(p); await pc.setLocalDescription(await pc.createAnswer()); this.sig(p, { sdp: pc.localDescription }); }
     } else if (d.ice) { if (pc.remoteDescription) await pc.addIceCandidate(d.ice); else p.wait.push(d.ice); }
   };
-  /* Eigene Spuren einhängen. Das geht auch später ohne neues Aushandeln, weil beide Wege von Anfang an offen sind. */
+  /* Attach our own tracks. This also works later without renegotiating, because both directions are open from the start. */
   P.media = async function (p) {
     for (const t of p.pc.getTransceivers()) {
       const kind = t.receiver.track.kind, track = kind === 'audio' ? this.audio : this.video; if (t.sender.track !== track) await t.sender.replaceTrack(track);
       if (kind !== 'video' || !track) continue;
-      // Kleine Bilder reichen und schonen Akku und Leitung, jeder sendet ja an bis zu vier andere
+      // Small pictures are enough and save battery and bandwidth, everyone sends to up to four others
       try { const q = t.sender.getParameters(), h = track.getSettings().height || 480; if (q.encodings && q.encodings.length) { q.encodings[0].maxBitrate = 280000; q.encodings[0].scaleResolutionDownBy = Math.max(1, h / 240); q.encodings[0].maxFramerate = 20; await t.sender.setParameters(q); } } catch (e) { }
     }
   };
-  /* Kamera und Mikrofon. Das Bild wird geklont: „Bild aus“ stoppt nur das Senden, die Steuerung läuft weiter. */
+  /* Camera and microphone. The video track is cloned: "Hide cam" only stops sending, body control keeps running. */
   P.setMedia = async function (audio, video) {
     if (this.video) this.video.stop(); this.audio = audio || null; this.video = video ? video.clone() : null; this.apply();
     await Promise.all(this.list().filter(p => p.pc && p.pc.remoteDescription).map(p => this.media(p).catch(e => console.warn(e))));
@@ -91,7 +91,7 @@
   P.drop = function (p) { if (p.gone) return; clearTimeout(p.timer); if (p.pc) { p.pc.onicecandidate = p.pc.ontrack = p.pc.oniceconnectionstatechange = null; p.pc.close(); } if (this.peers.get(p.id) === p) this.peers.delete(p.id); p.gone = true; this.on.leave(p); };
   P.leave = function () { clearInterval(this.beat); this.raw({ t: 'bye' }); const ws = this.ws; this.ws = null; this.id = 0; this.code = ''; if (ws) ws.close(); this.list().forEach(p => this.drop(p)); if (this.audio) this.audio.stop(); if (this.video) this.video.stop(); this.audio = this.video = null; this.on.change(); };
 
-  /* ---------- Nachrichten ---------- */
+  /* ---------- Messages ---------- */
   P.parse = function (p, s) { let m; if (typeof s !== 'string' || s.length > 6000) return; try { m = JSON.parse(s); } catch (e) { return; } this.got(p, m); };
   P.got = function (p, m) {
     if (Array.isArray(m)) return this.on.pos(p, m); if (!m || typeof m !== 'object') return;
@@ -103,7 +103,7 @@
     let s = ''; const now = performance.now();
     this.peers.forEach(p => { if (p.pos && p.pos.readyState === 'open') { if (p.pos.bufferedAmount < 20000) p.pos.send(s || (s = JSON.stringify(a))); } else if (p.met && now - (p.slow || 0) > 220) { p.slow = now; this.sig(p, { m: a }); } });
   };
-  /* Wer spricht gerade? */
+  /* Who is talking right now? */
   P.levels = function () { this.peers.forEach(p => { let l = 0; if (p.pc && p.mic) p.pc.getReceivers().forEach(r => { if (r.track && r.track.kind === 'audio' && r.getSynchronizationSources) r.getSynchronizationSources().forEach(q => { l = Math.max(l, q.audioLevel || 0); }); }); p.talk = Math.max(l > 0.02 ? 1 : 0, p.talk - 0.12); }); };
 
   window.SkiNetz = { Room, COLORS, cleanName };

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
-<meta charset="utf-8"><title>Liberty Ski Kamera</title><link rel="icon" href="data:,"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="utf-8"><title>Liberty Ski Camera</title><link rel="icon" href="data:,"><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 @font-face{font-family:"Barlow Condensed";font-weight:700;src:url(fonts/barlow-condensed-latin-700-normal.woff2) format("woff2")}
 @font-face{font-family:Barlow;font-weight:500;src:url(fonts/barlow-latin-500-normal.woff2) format("woff2")}
@@ -13,24 +13,24 @@ button{font:700 18px/1 Barlow,sans-serif;min-height:48px;padding:12px 20px;borde
 </style>
 </head>
 <body>
-<h1>Kamera für den Fernseher</h1>
-<ol><li>Öffne am Samsung-TV die App „Internet“ und gib diese Adresse ein: <b class="url" id="url">wird ermittelt</b></li><li>Stell den Laptop unter oder neben den Fernseher, die Kamera schaut zu euch.</li><li>Starte hier die Kamera und lass dieses Fenster im Vordergrund offen.</li></ol>
-<button class="main" id="go" type="button">Kamera starten</button> <span id="st"></span>
+<h1>Camera for the TV</h1>
+<ol><li>Open the “Internet” app on the Samsung TV and enter this address: <b class="url" id="url">looking it up</b></li><li>Put the laptop below or next to the TV with the camera facing you.</li><li>Start the camera here and keep this window open in the foreground.</li></ol>
+<button class="main" id="go" type="button">Start camera</button> <span id="st"></span>
 <div class="v"><canvas id="c0" width="640" height="360"></canvas><canvas id="c1" width="320" height="360" hidden></canvas></div>
-<p>Fernbedienung, falls eine Geste nicht klappt:</p>
-<p style="margin-top:8px"><button data-k="0 left" type="button">Zurück</button><button data-k="0 right" type="button">Weiter</button><button data-k="0 ok" type="button">Nehmen / Start</button><button data-k="1 left" type="button">Spieler 2 zurück</button><button data-k="1 right" type="button">Spieler 2 weiter</button><button data-k="1 ok" type="button">Spieler 2 nehmen</button></p>
-<p>Das Kamerabild verlässt den Laptop nicht. Zum Fernseher gehen nur die Punkte des Skeletts, und nur im Heimnetz.</p>
+<p>Remote control, in case a gesture does not work:</p>
+<p style="margin-top:8px"><button data-k="0 left" type="button">Previous</button><button data-k="0 right" type="button">Next</button><button data-k="0 ok" type="button">Take / start</button><button data-k="1 left" type="button">Player 2 previous</button><button data-k="1 right" type="button">Player 2 next</button><button data-k="1 ok" type="button">Player 2 take</button></p>
+<p>The camera image never leaves the laptop. Only the skeleton points go to the TV, and only within your home network.</p>
 <script src="js/pose.js"></script>
 <script>
 {
   const $ = i => document.getElementById(i), S = SkiPose, COL = ['#ff5a2c', '#1f5fff']; let tr = null, tv = 0, n = 1;
   const link = new S.Link(m => { if (m.t === 'mode') { tv = Date.now(); const k = m.players === 2 ? 2 : 1; if (k !== n) { n = k; if (tr) tr.setPlayers(n); } } }, () => { });
   fetch('info').then(r => r.json()).then(j => { $('url').textContent = j.urls[0] || location.origin; }).catch(() => { $('url').textContent = location.origin; });
-  setInterval(() => { if (!tr) return; $('st').textContent = (Date.now() - tv < 3000 ? 'Fernseher verbunden. ' : 'Warte auf den Fernseher. ') + Math.round(tr.fps) + ' Bilder pro Sekunde'; }, 500);
+  setInterval(() => { if (!tr) return; $('st').textContent = (Date.now() - tv < 3000 ? 'TV connected. ' : 'Waiting for the TV. ') + Math.round(tr.fps) + ' frames per second'; }, 500);
   $('go').onclick = async () => {
     $('go').disabled = true; tr = new S.Tracker('lib/pose/');
     tr.onpose = a => { link.send({ t: 'pose', p: a.map(S.pack) }); [0, 1].forEach(i => { const c = $('c' + i); c.hidden = i >= a.length; if (i >= a.length) return; const s = tr.cv[i], w = Math.round(360 * s.width / s.height); if (c.width !== w) c.width = w; S.drawSkeleton(c.getContext('2d'), w, 360, a[i] && a[i].l, s, COL[i]); }); };
-    try { await tr.start(t => { $('st').textContent = t + ' …'; }); await tr.setPlayers(n); } catch (e) { console.error(e); $('st').textContent = e.name === 'NotAllowedError' ? 'Bitte die Kamera im Browser erlauben.' : 'Kamera nicht verfügbar: ' + e.message + (isSecureContext ? '' : ' Öffne die Seite am Laptop über http://localhost, nicht über die Netzwerkadresse.'); tr = null; $('go').disabled = false; }
+    try { await tr.start(t => { $('st').textContent = t + ' …'; }); await tr.setPlayers(n); } catch (e) { console.error(e); $('st').textContent = e.name === 'NotAllowedError' ? 'Please allow the camera in the browser.' : 'Camera not available: ' + e.message + (isSecureContext ? '' : ' Open this page on the laptop via http://localhost, not via the network address.'); tr = null; $('go').disabled = false; }
   };
   document.querySelectorAll('[data-k]').forEach(b => { b.onclick = () => { const a = b.getAttribute('data-k').split(' '); link.send({ t: 'key', i: +a[0], k: a[1] }); }; });
 }

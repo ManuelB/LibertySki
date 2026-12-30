@@ -1,15 +1,15 @@
-/* Der Berg: Gelände, Pisten, Wald, Lifte und Aufbauten aus den OpenSkiMap-Daten. */
+/* The mountain: terrain, trails, forest, lifts and structures from the OpenSkiMap data. */
 (function () {
   'use strict';
   const T = THREE, S = SkiGear, clamp = SkiPose.clamp, tex = S.tex, mat = S.mat, add = S.add, merge = S.merge, M4 = S.M4, rbox = S.rbox, lerp = (a, b, k) => a + (b - a) * k, PI = Math.PI;
   const DIFF = {
-    novice: { name: 'Kinderpiste', sym: 'circle', c: '#1f9d4d', cap: 9, gate: 4.8, gap: 34 }, easy: { name: 'Leicht', sym: 'circle', c: '#1f9d4d', cap: 14, gate: 4.4, gap: 38 },
-    intermediate: { name: 'Mittel', sym: 'square', c: '#1f63d6', cap: 19, gate: 4, gap: 40 }, advanced: { name: 'Schwer', sym: 'diamond', c: '#14181f', cap: 23, gate: 3.8, gap: 42 }, expert: { name: 'Sehr schwer', sym: 'double', c: '#14181f', cap: 27, gate: 3.6, gap: 44 }
+    novice: { name: 'Beginner', sym: 'circle', c: '#1f9d4d', cap: 9, gate: 4.8, gap: 34 }, easy: { name: 'Easy', sym: 'circle', c: '#1f9d4d', cap: 14, gate: 4.4, gap: 38 },
+    intermediate: { name: 'Intermediate', sym: 'square', c: '#1f63d6', cap: 19, gate: 4, gap: 40 }, advanced: { name: 'Advanced', sym: 'diamond', c: '#14181f', cap: 23, gate: 3.8, gap: 42 }, expert: { name: 'Expert', sym: 'double', c: '#14181f', cap: 27, gate: 3.6, gap: 44 }
   };
   function rng(s) { return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
 
-  /* Fotoscans von Poly Haven (CC0), zu kleinen Texturen verrechnet */
-  const PIC = {}, load = () => Promise.all(['tanne.webp', 'laubbaum.webp', 'schnee.jpg', 'fels.jpg', 'himmel.jpg'].map(n => new Promise((ok, no) => new T.TextureLoader().load('data/tex/' + n, t => { t.wrapS = t.wrapT = /webp|himmel/.test(n) ? T.ClampToEdgeWrapping : T.RepeatWrapping; if (/himmel/.test(n)) { t.wrapS = T.RepeatWrapping; t.generateMipmaps = false; t.minFilter = T.LinearFilter; } t.anisotropy = 4; PIC[n.split('.')[0]] = t; ok(); }, undefined, () => no(new Error('Textur fehlt: ' + n))))));
+  /* Photo scans from Poly Haven (CC0), baked into small textures */
+  const PIC = {}, load = () => Promise.all(['fir.webp', 'broadleaf.webp', 'snow.jpg', 'rock.jpg', 'sky.jpg'].map(n => new Promise((ok, no) => new T.TextureLoader().load('data/tex/' + n, t => { t.wrapS = t.wrapT = /webp|sky/.test(n) ? T.ClampToEdgeWrapping : T.RepeatWrapping; if (/sky/.test(n)) { t.wrapS = T.RepeatWrapping; t.generateMipmaps = false; t.minFilter = T.LinearFilter; } t.anisotropy = 4; PIC[n.split('.')[0]] = t; ok(); }, undefined, () => no(new Error('Texture missing: ' + n))))));
   const SUN = new T.Vector3(-700, 470, 500).normalize(), V = (x, y, z) => new T.Vector3(x, y, z);
 
   function World(data, low) {
@@ -17,17 +17,17 @@
     const G = data.grid, fine = low ? 1 : 2; this.fogCol = new T.Color('#f3dfd0'); s.fog = new T.FogExp2(this.fogCol, 0.0011);
     s.add(new T.HemisphereLight('#d3e3ff', '#d2d6e6', 0.80)); const sun = this.sun = new T.DirectionalLight('#ffdfb4', 0.60); sun.position.copy(SUN).multiplyScalar(900); s.add(sun); s.add(sun.target);
     if (!low) { sun.castShadow = true; const c = sun.shadow.camera; sun.shadow.mapSize.set(2048, 2048); c.left = c.bottom = -46; c.right = c.top = 46; c.near = 10; c.far = 420; sun.shadow.bias = -0.0007; sun.shadow.normalBias = 0.04; }
-    // Himmel: später Nachmittag, die Sonne im Bild steht dort, wo das Licht herkommt
-    const c = new T.Color(); this.sky = new T.Mesh(new T.SphereGeometry(5200, 48, 20, 0, PI * 2, 0, PI * 0.5), new T.MeshBasicMaterial({ map: PIC.himmel, side: T.BackSide, fog: false, depthWrite: false })); this.sky.rotation.y = -3.257; this.sky.renderOrder = -2; s.add(this.sky);
+    // Sky: late afternoon, the sun in the image is where the light comes from
+    const c = new T.Color(); this.sky = new T.Mesh(new T.SphereGeometry(5200, 48, 20, 0, PI * 2, 0, PI * 0.5), new T.MeshBasicMaterial({ map: PIC.sky, side: T.BackSide, fog: false, depthWrite: false })); this.sky.rotation.y = -3.257; this.sky.renderOrder = -2; s.add(this.sky);
     const sk = new T.Mesh(new T.CylinderGeometry(5200, 5200, 2400, 32, 1, true), new T.MeshBasicMaterial({ color: '#f3dfd0', side: T.BackSide, fog: false, depthWrite: false })); sk.position.y = -1199; sk.renderOrder = -1; this.sky.add(sk);
 
-    // Höhenraster, auf starken Geräten glatt verfeinert
+    // Height grid, smoothly refined on powerful devices
     const nx = (G.nx - 1) * fine + 1, nz = (G.nz - 1) * fine + 1, h = new Float32Array(nx * nz), raw = (i, j) => G.h[clamp(j, 0, G.nz - 1) * G.nx + clamp(i, 0, G.nx - 1)] / 10;
     const cr = (p, q, r, t, k) => q + 0.5 * k * (r - p + k * (2 * p - 5 * q + 4 * r - t + k * (3 * (q - r) + t - p)));
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const I = Math.floor(i / fine), K = Math.floor(j / fine), u = i / fine - I, w = j / fine - K; const row = d => cr(raw(I - 1, K + d), raw(I, K + d), raw(I + 1, K + d), raw(I + 2, K + d), u); h[j * nx + i] = fine === 1 ? raw(i, j) : cr(row(-1), row(0), row(1), row(2), w); }
     this.nx = nx; this.nz = nz; this.h = h; this.st = G.step / fine; this.x0 = G.x0; this.z0 = G.z0; const W = this.W = (nx - 1) * this.st, D = this.D = (nz - 1) * this.st;
 
-    // Pistenmaske und Oberfläche
+    // Trail mask and surface
     const px = low ? 1024 : 2048, cv = document.createElement('canvas'); cv.width = px; cv.height = px; const g = cv.getContext('2d', { willReadFrequently: true }), X = x => (x - G.x0) / W * px, Z = z => (z - G.z0) / D * px;
     const paint = (ctx, grow) => { ctx.lineJoin = ctx.lineCap = 'round'; ctx.lineWidth = grow * px / W; data.polys.forEach(p => { ctx.beginPath(); p[1].forEach(q => ctx.lineTo(X(q[0]), Z(q[1]))); ctx.closePath(); ctx.fill(); ctx.stroke(); }); ctx.lineWidth = 20 * px / W; data.routes.forEach(r => { ctx.beginPath(); r.pts.forEach(q => ctx.lineTo(X(q[0]), Z(q[1]))); ctx.stroke(); }); };
     g.fillStyle = g.strokeStyle = '#fff'; g.fillStyle = '#000'; g.fillRect(0, 0, px, px); g.fillStyle = '#fff'; paint(g, 5);
@@ -36,7 +36,7 @@
     for (let i = 0; i < (low ? 9000 : 26000); i++) { g.fillStyle = ['#c2c2cc', '#e2e7f0', '#b7b3ba', '#dbe1ec'][i & 3]; const q = R() * 3 + 1; g.fillRect(R() * px, R() * px, q, q); }
     g.fillStyle = g.strokeStyle = '#eaf0f8'; paint(g, 8); g.fillStyle = g.strokeStyle = '#fbfcff'; paint(g, 2);
     const map = new T.CanvasTexture(cv); map.anisotropy = 4;
-    const det = PIC.schnee; det.anisotropy = 8;      // gescannter Schnee, damit man Tempo spürt
+    const det = PIC.snow; det.anisotropy = 8;      // scanned snow so you can feel the speed
     const geo = new T.BufferGeometry(), P = new Float32Array(nx * nz * 3), U = new Float32Array(nx * nz * 2), ix = new Uint32Array((nx - 1) * (nz - 1) * 6);
     for (let j = 0, k = 0, m = 0; j < nz; j++) for (let i = 0; i < nx; i++, k++) { P[k * 3] = G.x0 + i * this.st; P[k * 3 + 1] = h[k]; P[k * 3 + 2] = G.z0 + j * this.st; U[k * 2] = i / (nx - 1); U[k * 2 + 1] = 1 - j / (nz - 1); if (i < nx - 1 && j < nz - 1) { ix[m++] = k; ix[m++] = k + nx; ix[m++] = k + 1; ix[m++] = k + 1; ix[m++] = k + nx; ix[m++] = k + nx + 1; } }
     geo.setAttribute('position', new T.BufferAttribute(P, 3)); geo.setAttribute('uv', new T.BufferAttribute(U, 2)); geo.setIndex(new T.BufferAttribute(ix, 1)); geo.computeVertexNormals();
@@ -46,7 +46,7 @@
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vDet;\nuniform sampler2D det;').replace('#include <map_fragment>', '#include <map_fragment>\nvec2 sd = vec2(vDet.x, -vDet.y); float d1 = texture2D(det, sd * 0.21).r; float d2 = texture2D(det, sd * 0.037 + 0.3).r; float d3 = texture2D(det, sd * 0.0061 + 0.6).r;\ndiffuseColor.rgb *= 0.18 + 0.52 * d1 + 0.34 * d2 + 0.22 * d3;'); };
     const ground = new T.Mesh(geo, tm); ground.receiveShadow = !low; s.add(ground);
 
-    // Umland: sanfte bewaldete Hügel bis zum Horizont
+    // Surroundings: gentle wooded hills up to the horizon
     const o = new T.PlaneGeometry(9000, 9000, 110, 110); o.rotateX(-Math.PI / 2); const op = o.attributes.position, oc = []; for (let i = 0; i < op.count; i++) { const x = op.getX(i), z = op.getZ(i), out = Math.hypot(Math.max(0, Math.abs(x) - 640), Math.max(0, Math.abs(z) - 640)), k = clamp(out / 900, 0, 1); let y = lerp(this.height(x, z) - (out > 0 ? 1 : 14), 175 + 60 * Math.sin(x / 610 + 1) * Math.cos(z / 540) + 55 * Math.sin((x + z) / 1150), k * k * (3 - 2 * k)); y = Math.max(y, 150); op.setY(i, y); c.set('#a7b0be').lerp(new T.Color('#dbe2ee'), clamp((190 - y) / 25, 0, 1)); oc.push(c.r, c.g, c.b); }
     o.setAttribute('color', new T.Float32BufferAttribute(oc, 3)); o.computeVertexNormals(); s.add(new T.Mesh(o, mat('#fff', { vertexColors: true })));
 
@@ -58,12 +58,12 @@
   };
   World.prototype.onPiste = function (x, z) { const i = Math.floor((x - this.x0) / this.W * this.px), j = Math.floor((z - this.z0) / this.D * this.px); return i >= 0 && j >= 0 && i < this.px && j < this.px && this.mask[j * this.px + i] > 90; };
 
-  /* ---------- Wald: Pennsylvania hat kahle Laubbäume und dazwischen Tannen ---------- */
-  /* Fläche mit Texturausschnitt. f(u, v) liefert den Punkt, v = 0 ist unten bzw. am Stamm */
+  /* ---------- Forest: Pennsylvania has bare broadleaf trees with firs in between ---------- */
+  /* Surface with a texture section. f(u, v) returns the point, v = 0 is the bottom or the trunk side */
   function card(nu, nv, f, n, u0, u1) { const g = new T.BufferGeometry(), p = [], t = [], q = [], ix = []; for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { const a = f(i / nu, j / nv); p.push(a.x, a.y, a.z); t.push(lerp(u0, u1, i / nu), 0.004 + j / nv * 0.99); const m = n(i / nu, j / nv); q.push(m.x, m.y, m.z); if (i < nu && j < nv) { const k = j * (nu + 1) + i; ix.push(k, k + 1, k + nu + 1, k + 1, k + nu + 2, k + nu + 1); } } g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(q, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(t, 2)); g.setIndex(ix); return g; }
   function join(list) { const o = { position: [], normal: [], uv: [], color: [] }, c = new T.Color(); list.forEach(e => { const g = e[0].index ? e[0].toNonIndexed() : e[0], n = g.attributes.position.count; c.set(e[1] || '#fff'); for (let i = 0; i < n; i++) o.color.push(c.r, c.g, c.b); ['position', 'normal', 'uv'].forEach(k => { const a = g.attributes[k].array; for (let i = 0; i < a.length; i++) o[k].push(a[i]); }); }); const g = new T.BufferGeometry(); Object.keys(o).forEach(k => g.setAttribute(k, new T.Float32BufferAttribute(o[k], k === 'uv' ? 2 : 3))); return g; }
   const trunk = (r0, r1, h, n) => { const g = new T.CylinderGeometry(r1, r0, h, n, 1, true); g.translate(0, h / 2, 0); const u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, 0.81 + u.getX(i) * 0.18, u.getY(i)); return g; };
-  function fir(R, low, slim) {                    // Quirle aus gescannten Ästen, unten breit und hängend
+  function fir(R, low, slim) {                    // Whorls of scanned branches, wide and drooping at the bottom
     const H = 7.4, l = [[trunk(0.17, 0.03, H * 0.97, 6)]], W = low ? 6 : 9; for (let w = 0; w < W; w++) { const k = w / (W - 1), y = lerp(1.0, H * 0.86, Math.pow(k, 0.92)), len = lerp(2.5 * slim, 0.75, Math.pow(k, 0.85)), n = low ? 4 : k > 0.75 ? 4 : 6, drop = lerp(0.62, 0.18, k), off = R() * 6;
       for (let i = 0; i < n; i++) { const a = off + i / n * PI * 2 + (R() - 0.5) * 0.35, ca = Math.cos(a), sa = Math.sin(a), e = len * (0.85 + R() * 0.3), wd = e * 0.74, up = R() * 0.1; l.push([card(2, 2, (u, v) => { const s = (u - 0.5) * wd, d = v * e; return V(ca * d - sa * s, y + up + d * 0.12 - v * v * e * drop - Math.abs(u - 0.5) * wd * 0.42, sa * d + ca * s); }, () => V(ca * 0.45, 0.85, sa * 0.45).normalize(), 0.004, 0.735), k < 0.3 ? '#dfe6e6' : '#ffffff']); } }
     for (let i = 0; i < 2; i++) { const a = i * PI / 2 + 0.4; l.push([card(1, 1, (u, v) => V(Math.cos(a) * (u - 0.5) * 1.5, H * 0.74 + v * 2.1, Math.sin(a) * (u - 0.5) * 1.5), () => V(0, 0.9, 0.3), 0.004, 0.735)]); } return join(l);
@@ -71,15 +71,15 @@
   function bare(R, low) { const H = 9.5, l = [[trunk(0.2, 0.09, 3.4, 6)]], n = low ? 2 : 3, wd = H * 1.0385416666666667; for (let i = 0; i < n; i++) { const a = i / n * PI + R() * 0.5, f = R() < 0.5 ? 1 : -1, ca = Math.cos(a), sa = Math.sin(a); l.push([card(1, 1, (u, v) => V(ca * (u - 0.5) * wd * f, v * H, sa * (u - 0.5) * wd * f), (u, v) => V(-sa * 0.4, 0.8, ca * 0.4).normalize(), 0.004, 0.735)]); } return join(l); }
   World.prototype.buildTrees = function () {
     const R = rng(21), low = this.low, n = this.nTree = low ? 1100 : 3600, geos = [bare(R, low), bare(R, low), fir(R, low, 1), fir(R, low, 0.78)];
-    this.trees = geos.map((g, i) => { const m = new T.InstancedMesh(g, mat('#fff', { map: i < 2 ? PIC.laubbaum : PIC.tanne, vertexColors: true, side: T.DoubleSide, alphaTest: i < 2 ? 0.46 : 0.38 }), n); m.frustumCulled = false; this.scene.add(m); return m; });
-    // Nur die Bäume in Spielernähe werfen echte Schatten, unsichtbare Stellvertreter genügen dafür
-    if (!low) this.cast = geos.map((g, i) => { const t = i < 2 ? PIC.laubbaum : PIC.tanne, m = new T.InstancedMesh(g, new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: T.DoubleSide }), 130); m.customDepthMaterial = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, map: t, alphaTest: 0.35, side: T.DoubleSide }); m.castShadow = true; m.frustumCulled = false; m.count = 0; this.scene.add(m); return m; });
-    // weicher dunkler Fleck am Stammfuß
+    this.trees = geos.map((g, i) => { const m = new T.InstancedMesh(g, mat('#fff', { map: i < 2 ? PIC.broadleaf : PIC.fir, vertexColors: true, side: T.DoubleSide, alphaTest: i < 2 ? 0.46 : 0.38 }), n); m.frustumCulled = false; this.scene.add(m); return m; });
+    // Only trees near the player cast real shadows, invisible stand-ins are enough for that
+    if (!low) this.cast = geos.map((g, i) => { const t = i < 2 ? PIC.broadleaf : PIC.fir, m = new T.InstancedMesh(g, new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: T.DoubleSide }), 130); m.customDepthMaterial = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, map: t, alphaTest: 0.35, side: T.DoubleSide }); m.castShadow = true; m.frustumCulled = false; m.count = 0; this.scene.add(m); return m; });
+    // soft dark patch at the foot of the trunk
     const bl = tex(64, 64, g => { const r = g.createRadialGradient(32, 32, 2, 32, 32, 31); r.addColorStop(0, 'rgba(60,78,120,.62)'); r.addColorStop(0.55, 'rgba(70,90,135,.28)'); r.addColorStop(1, 'rgba(80,100,150,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); }), bg = new T.PlaneGeometry(1, 1); bg.rotateX(-PI / 2);
     this.blob = new T.InstancedMesh(bg, new T.MeshBasicMaterial({ map: bl, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), Math.ceil(n * 1.7)); this.blob.frustumCulled = false; this.blob.renderOrder = 1; this.scene.add(this.blob); this.blobTex = bl;
   };
   World.prototype.slope = function (x, z, e) { return V(this.height(x - e, z) - this.height(x + e, z), 2 * e, this.height(x, z - e) - this.height(x, z + e)).normalize(); };
-  World.prototype.plant = function (route) {       // dicht an der gewählten Piste, locker am Rest
+  World.prototype.plant = function (route) {       // dense along the selected trail, sparse elsewhere
     const R = rng(route ? 11 + route.pts.length : 3), m = new T.Matrix4(), q = new T.Quaternion(), p = new T.Vector3(), sc = new T.Vector3(), n = [0, 0, 0, 0], up = new T.Vector3(0, 1, 0), N = this.nTree, col = new T.Color(), spots = this.spots = []; let b = 0;
     for (let k = 0, guard = 0; k < N * 1.6 && guard < N * 12; guard++) {
       let x, z; if (route && k < N * 1.25) { const r = route.at(R() * (route.len + 60) - 20), side = R() < 0.5 ? -1 : 1, d = 11 + Math.pow(R(), 1.8) * (this.low ? 45 : 85); x = r.x + r.nx * side * d; z = r.z + r.nz * side * d; } else { x = (R() - 0.5) * (route ? 1340 : 2300); z = (R() - 0.5) * (route ? 1300 : 2300); }
@@ -88,7 +88,7 @@
     }
     this.trees.forEach((t, i) => { t.count = n[i]; t.instanceMatrix.needsUpdate = true; if (t.instanceColor) t.instanceColor.needsUpdate = true; }); this.blob.count = b; this.blob.instanceMatrix.needsUpdate = true; this.fx = null; this.rocks(route);
   };
-  /* Licht und Baumschatten auf den Ausschnitt vor dem Spieler richten */
+  /* Aim light and tree shadows at the area in front of the player */
   World.prototype.focus = function (x, y, z, fx, fz) {
     if (this.low) return; const cx = x + fx * 24, cz = z + fz * 24, a = this.sx || (this.sx = V(0, 1, 0).cross(SUN).normalize()), b = this.sy || (this.sy = SUN.clone().cross(a)), u = 92 / 2048, c = V(cx, y, cz), snap = k => { const d = c.dot(k); c.addScaledVector(k, Math.round(d / u) * u - d); }; snap(a); snap(b);
     this.sun.target.position.copy(c); this.sun.target.updateMatrixWorld(); this.sun.position.copy(c).addScaledVector(SUN, 200);
@@ -98,13 +98,13 @@
   World.prototype.buildRocks = function () {
     const R = rng(5), g = new T.IcosahedronGeometry(1, 3), p = g.attributes.position, h = {}; for (let i = 0; i < p.count; i++) { const v = V(p.getX(i), p.getY(i), p.getZ(i)), k = 1 + 0.2 * Math.sin(v.x * 3.1 + 1) * Math.cos(v.z * 2.7) + 0.13 * Math.sin(v.y * 5.3 + v.x * 4.1) + 0.07 * Math.sin(v.z * 9.7 + v.y * 7); p.setXYZ(i, v.x * k * 1.25, v.y * k * 0.78, v.z * k); }
     g.computeVertexNormals(); const n = g.attributes.normal, c = [], u = []; for (let i = 0; i < p.count; i++) { const s = clamp((n.getY(i) - 0.35 + 0.18 * Math.sin(p.getX(i) * 7)) * 4, 0, 1); c.push(lerp(0.82, 1.75, s), lerp(0.84, 1.8, s), lerp(0.9, 1.9, s)); u.push(p.getX(i) * 0.5 + p.getY(i) * 0.3, p.getZ(i) * 0.5 + p.getY(i) * 0.4); } g.setAttribute('color', new T.Float32BufferAttribute(c, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(u, 2));
-    this.rock = new T.InstancedMesh(g, mat('#fff', { map: PIC.fels, vertexColors: true }), this.low ? 90 : 260); this.rock.frustumCulled = false; this.rock.castShadow = this.rock.receiveShadow = !this.low; this.scene.add(this.rock);
+    this.rock = new T.InstancedMesh(g, mat('#fff', { map: PIC.rock, vertexColors: true }), this.low ? 90 : 260); this.rock.frustumCulled = false; this.rock.castShadow = this.rock.receiveShadow = !this.low; this.scene.add(this.rock);
   };
   World.prototype.rocks = function (route) {
     const R = rng(77), m = new T.Matrix4(), q = new T.Quaternion(), N = this.rock.instanceMatrix.count; let k = 0; for (let i = 0; route && k < N && i < N * 9; i++) { const r = route.at(R() * route.len), d = (R() < 0.5 ? -1 : 1) * (12 + R() * R() * 45), x = r.x + r.nx * d, z = r.z + r.nz * d; if (this.onPiste(x, z)) continue; const s = 0.3 + R() * R() * 1.5; m.compose(V(x, this.height(x, z) + s * 0.12, z), q.setFromEuler(new T.Euler((R() - 0.5) * 0.4, R() * 6, (R() - 0.5) * 0.4)), V(s, s * (0.8 + R() * 0.5), s)); this.rock.setMatrixAt(k++, m); } this.rock.count = k; this.rock.instanceMatrix.needsUpdate = true;
   };
 
-  /* ---------- Lifte: Stützen mit Rollen, durchhängende Seile, Vierersessel, Stationen ---------- */
+  /* ---------- Lifts: towers with sheaves, sagging cables, quad chairs, stations ---------- */
   World.prototype.buildLifts = function () {
     this.cables = []; const tow = [], ends = [], lines = [], gm = S.vgloss();
     this.data.lifts.forEach(l => { const a = l[1].map(q => new T.Vector3(q[0], this.height(q[0], q[1]), q[1])), e = a.length - 1, dir = new T.Vector3().subVectors(a[e], a[0]).setY(0).normalize(), nx = -dir.z, nz = dir.x, yaw = Math.atan2(dir.x, dir.z);
@@ -113,7 +113,7 @@
     const m = new T.Matrix4(), q = new T.Quaternion(), one = new T.Vector3(1, 1, 1), up = new T.Vector3(0, 1, 0), put = (geo, list, mt) => { const o = new T.InstancedMesh(geo, mt, Math.max(1, list.length)); list.forEach((t, i) => { m.compose(t[0], q.setFromAxisAngle(up, t[1]), one); o.setMatrixAt(i, m); }); o.count = list.length; o.frustumCulled = false; o.castShadow = !this.low; this.scene.add(o); };
     const G = '#8593a3', D = '#2f3a47', Y = '#ffc531', cyl = (a, b, h, n) => new T.CylinderGeometry(a, b, h, n || 12), t = [[cyl(0.24, 0.42, 9.6, 14), G, M4(0, 4.8, 0)], [cyl(0.62, 0.72, 0.7, 14), '#b9bec7', M4(0, 0.2, 0)], [new T.SphereGeometry(1.15, 12, 6, 0, PI * 2, 0, PI / 2), '#f6f9ff', M4(0, -0.12, 0, 0, 0, 0, [1, 0.42, 1])], [rbox(6.0, 0.34, 0.42, 0.08), G, M4(0, 9.65, 0)], [rbox(6.1, 0.1, 0.5, 0.05), '#f6f9ff', M4(0, 9.86, 0)], [cyl(0.44, 0.44, 0.9, 14), Y, M4(0, 1.7, 0)]];
     [-1, 1].forEach(s => { t.push([rbox(0.12, 0.85, 0.16, 0.04), G, M4(s * 2.72, 9.25, 0)], [rbox(0.1, 0.16, 2.3, 0.04), D, M4(s * 2.62, 8.86, 0)]); for (let i = 0; i < 6; i++) t.push([cyl(0.15, 0.15, 0.1, 12), i % 2 ? '#4b5866' : D, M4(s * 2.44, 8.85, (i - 2.5) * 0.38, 0, 0, PI / 2)]); }); for (let i = 0; i < 22; i++) t.push([rbox(0.42, 0.035, 0.035, 0.01), D, M4(0, 1.2 + i * 0.37, 0.48 - i * 0.0065)]); [-1, 1].forEach(s => t.push([rbox(0.035, 8.2, 0.035, 0.01), D, M4(s * 0.21, 5.1, 0.41, -0.0175)])); put(merge(t), tow, gm);
-    // Station: Dach, Seilscheibe, Bedienhaus
+    // Station: roof, bullwheel, operator hut
     const st = [[rbox(6.6, 1.25, 7.4, 0.5), '#eef2f7', M4(0, 5.5, -1.2)], [rbox(6.72, 0.34, 7.5, 0.16), '#d6362c', M4(0, 5.15, -1.2)], [rbox(6.2, 0.26, 7.0, 0.12), '#fbfdff', M4(0, 6.2, -1.2)], [cyl(2.4, 2.4, 0.16, 28), D, M4(0, 4.42, 0)], [cyl(2.5, 2.5, 0.07, 28), Y, M4(0, 4.42, 0)], [cyl(0.32, 0.32, 1.1, 12), G, M4(0, 4.6, 0)], [cyl(0.36, 0.5, 5.4, 14), G, M4(0, 2.3, 0)], [cyl(0.3, 0.42, 5.4, 14), G, M4(0, 2.3, -3.6)], [rbox(1.9, 2.5, 2.3, 0.1), '#b9683c', M4(-5.2, 1.0, -2.2)], [rbox(2.4, 0.22, 2.8, 0.08), '#f7faff', M4(-5.2, 2.38, -2.2, 0, 0, 0.09)], [rbox(1.94, 0.8, 1.7, 0.05), '#9cc7ea', M4(-5.2, 1.5, -2.2)]]; put(merge(st), ends, gm);
     this.scene.add(new T.LineSegments(new T.BufferGeometry().setFromPoints(lines), new T.LineBasicMaterial({ color: '#36404c' })));
     const bar = (p, r) => new T.TubeGeometry(new T.CatmullRomCurve3(p.map(v => V(v[0], v[1], v[2]))), 10, r, 6, false), RD = '#d6362c', ch = [[rbox(0.12, 0.16, 0.34, 0.04), D, M4(0, 0, 0)], [bar([[0, 0, 0], [0, -0.35, -0.3], [0, -1.1, -0.42], [0, -1.55, -0.34]], 0.04), G], [bar([[-1.05, -2.25, 0.2], [-1.1, -2.0, -0.25], [-1.02, -1.6, -0.34], [0, -1.52, -0.34], [1.02, -1.6, -0.34], [1.1, -2.0, -0.25], [1.05, -2.25, 0.2]], 0.032), G], [bar([[-1.0, -1.75, -0.2], [-1.02, -1.85, 0.32], [-0.6, -1.92, 0.44], [0.6, -1.92, 0.44], [1.02, -1.85, 0.32], [1.0, -1.75, -0.2]], 0.024), Y], [bar([[0, -1.92, 0.44], [0, -2.4, 0.52], [0, -2.72, 0.5]], 0.02), Y], [rbox(1.3, 0.04, 0.06, 0.015), Y, M4(0, -2.74, 0.5)]];
@@ -135,31 +135,31 @@
   function signTex(txt, sub, d, w, h) { return tex(w || 512, h || 192, (g, W, H) => { g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.fillStyle = '#10233a'; g.fillRect(8, 8, W - 16, H - 16); g.fillStyle = '#fff'; g.fillRect(16, 16, W - 32, H - 32); let x = 40; if (d) { g.save(); g.translate(H * 0.48, H * 0.5); g.fillStyle = d.c; const r = H * 0.27; g.beginPath(); if (d.sym === 'circle') g.arc(0, 0, r, 0, 7); else if (d.sym === 'square') g.rect(-r * 0.88, -r * 0.88, r * 1.76, r * 1.76); else (d.sym === 'double' ? [-r * 0.5, r * 0.5] : [0]).forEach(q => { const k = d.sym === 'double' ? 0.72 : 1.1; g.moveTo(q, -r * k * 1.15); g.lineTo(q + r * k * 0.72, 0); g.lineTo(q, r * k * 1.15); g.lineTo(q - r * k * 0.72, 0); g.closePath(); }); g.fill(); g.restore(); x = H * 0.92; }
     g.fillStyle = '#10233a'; let fs = sub ? H * 0.36 : H * 0.5; const font = f => { g.font = '700 ' + f + 'px "Barlow Condensed", "Arial Narrow", sans-serif'; }; font(fs); while (g.measureText(txt).width > W - x - 34 && fs > 12) font(--fs); g.textBaseline = 'middle'; if (!d) { g.textAlign = 'center'; x = W / 2; } g.fillText(txt, x, sub ? H * 0.4 : H * 0.54); if (sub) { g.font = '500 ' + H * 0.17 + 'px Barlow, sans-serif'; g.fillText(sub, x, H * 0.7); } }); }
 
-  /* ---------- Aufbauten ---------- */
+  /* ---------- Structures ---------- */
   const bannerTex = (txt, bg, fg, w, h, deco) => tex(w, h, (g, W, H) => { g.fillStyle = bg; g.fillRect(0, 0, W, H); if (deco) deco(g, W, H); g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '700 ' + H * 0.78 + 'px "Barlow Condensed", "Arial Narrow", sans-serif'; g.fillText(txt, W / 2, H * 0.54); const q = g.createLinearGradient(0, 0, 0, H); q.addColorStop(0, 'rgba(0,0,0,.20)'); q.addColorStop(0.18, 'rgba(255,255,255,.06)'); q.addColorStop(1, 'rgba(0,0,0,.14)'); g.fillStyle = q; g.fillRect(0, 0, W, H); });
   const mound = (r, x, z) => [new T.SphereGeometry(r, 12, 6, 0, PI * 2, 0, PI / 2), '#f8fbff', M4(x || 0, -0.05, z || 0, 0, 0, 0, [1, 0.45, 1])];
   World.prototype.buildProps = function () {
     const low = this.low, flag = this.flag = new T.PlaneGeometry(0.78, 0.6, 10, 5), cloth = (c, d) => mat('#fff', { side: T.DoubleSide, map: tex(128, 98, (g, w, h) => { g.fillStyle = c; g.fillRect(0, 0, w, h); g.fillStyle = d; g.fillRect(0, h * 0.82, w, h * 0.18); g.fillStyle = '#fff'; g.fillRect(0, h * 0.78, w, h * 0.045); g.beginPath(); g.moveTo(w * 0.2, h * 0.66); g.lineTo(w * 0.42, h * 0.2); g.lineTo(w * 0.54, h * 0.42); g.lineTo(w * 0.62, h * 0.3); g.lineTo(w * 0.8, h * 0.66); g.fill(); g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(0, 0, 3, h); g.fillRect(w - 3, 0, 3, h); }, 3) });
-    // Riesenslalom-Tor: zwei Kippstangen mit Tuch dazwischen
+    // Giant slalom gate: two hinged poles with a panel in between
     const gate = c => merge([].concat.apply([], [-0.39, 0.39].map(x => [[new T.CylinderGeometry(0.026, 0.028, 1.75, 10), c, M4(x, 0.95, 0)], [new T.SphereGeometry(0.03, 10, 6), c, M4(x, 1.83, 0)], [new T.CylinderGeometry(0.03, 0.03, 0.13, 10), '#ffffff', M4(x, 0.72, 0)], [new T.CylinderGeometry(0.036, 0.036, 0.14, 10), '#1b2430', M4(x, 0.12, 0)], mound(0.24, x, 0)])));
     this.pm = { red: cloth('#e2322d', '#a81d1a'), blue: cloth('#2059d8', '#123a9c'), redP: gate('#e2322d'), blueP: gate('#2059d8') };
     const hz = (g, W, H) => { [0, W - 170].forEach(x => { g.save(); g.beginPath(); g.rect(x, 0, 170, H); g.clip(); g.fillStyle = '#ffc531'; g.fillRect(x, 0, 170, H); g.strokeStyle = '#10233a'; g.lineWidth = 24; for (let k = -2; k < 6; k++) { g.beginPath(); g.moveTo(x + k * 56 - 20, H + 10); g.lineTo(x + k * 56 + 60, -10); g.stroke(); } g.restore(); }); g.fillStyle = '#ffc531'; [0.33, 0.67].forEach(u => { const x = W * u; g.beginPath(); g.moveTo(x - 26, H * 0.28); g.lineTo(x + 26, H * 0.28); g.lineTo(x, H * 0.76); g.fill(); }); };
-    this.gDuck = bannerTex('DUCKEN', '#10233a', '#ffffff', 1400, 104, hz); const chk = (g, W, H) => { [0, W - H * 2].forEach(x => { for (let i = 0; i < 8; i++) for (let j = 0; j < 4; j++) { g.fillStyle = (i + j) % 2 ? '#10233a' : '#ffffff'; g.fillRect(x + i * H / 4, j * H / 4, H / 4 + 1, H / 4 + 1); } }); }; this.gFin = bannerTex('ZIEL', '#d6262b', '#ffffff', 1280, 160, chk);
+    this.gDuck = bannerTex('DUCK', '#10233a', '#ffffff', 1400, 104, hz); const chk = (g, W, H) => { [0, W - H * 2].forEach(x => { for (let i = 0; i < 8; i++) for (let j = 0; j < 4; j++) { g.fillStyle = (i + j) % 2 ? '#10233a' : '#ffffff'; g.fillRect(x + i * H / 4, j * H / 4, H / 4 + 1, H / 4 + 1); } }); }; this.gFin = bannerTex('FINISH', '#d6262b', '#ffffff', 1280, 160, chk);
     this.check = tex(256, 32, (g, w, h) => { for (let i = 0; i < 32; i++) for (let j = 0; j < 4; j++) { g.fillStyle = (i + j) % 2 ? '#1a2433' : '#ffffff'; g.fillRect(i * 8, j * 8, 8, 8); } });
     this.rampTex = tex(256, 256, (g, w, h) => { g.fillStyle = '#f4f8ff'; g.fillRect(0, 0, w, h); g.fillStyle = '#1f63d6'; g.fillRect(0, 0, 14, h); g.fillRect(w - 14, 0, 14, h); g.lineWidth = 26; g.lineJoin = 'round'; [18, 88, 158].forEach((y, i) => { g.strokeStyle = ['#ff5a2c', '#ff7a2a', '#ff9f43'][i]; g.beginPath(); g.moveTo(44, y + 58); g.lineTo(w / 2, y + 6); g.lineTo(w - 44, y + 58); g.stroke(); }); }, 2);
-    // Schanze: geformter Schnee mit flachen Flanken, Absprung bei z = -3 auf 1,05 m
+    // Jump: shaped snow with shallow sides, take-off at z = -3 at 1.05 m
     const top = z => { const k = clamp((3 - z) / 6, 0, 1); return 1.05 * k * k + 0.03; }, hw = 3, wing = 1.0;
     this.gRamp = S.surf(8, 14, (u, v) => { const z = lerp(-3, 3, v); return V(lerp(hw, -hw, u), top(z) + 0.012, z); }); const ru = this.gRamp.attributes.uv; for (let i = 0; i < ru.count; i++) ru.setX(i, 1 - ru.getX(i));
     const bank = s => S.surf(5, 14, (u, v) => { const z = lerp(-3, 3, v), k = s > 0 ? 1 - u : u, y = top(z); return V(s * (hw - 0.02 + k * (wing * 0.5 + y * 0.7)), y * (1 - Math.pow(k, 1.6)) - 0.3 * k + 0.02, z - (z < -2.9 ? 0 : 0)); }), wall = S.surf(16, 4, (u, v) => { const x = lerp(-1, 1, u) * (hw + 0.95), q = clamp((Math.abs(x) - hw) / 0.95, 0, 1), y = top(-3) * (1 - Math.pow(q, 1.6)); return V(-x, lerp(y, -0.5, v), -3 - v * 0.25); });
     const wall2 = wall.clone(); wall2.scale(-1, 1, 1); this.gBank = merge([[bank(1), '#f3f7ff'], [bank(-1), '#f3f7ff'], [wall, '#dfe8f6'], [rbox(6.0, 0.09, 0.12, 0.03), '#ff5a2c', M4(0, 1.07, -2.96)]].concat([-1, 1].map(s => [new T.CylinderGeometry(0.03, 0.03, 1.5, 8), '#ff5a2c', M4(s * 3.35, 1.45, -2.7)])));
     this.snowM = mat('#fff', { vertexColors: true, side: T.DoubleSide }); this.netTex = tex(128, 64, (g, w, h) => { g.clearRect(0, 0, w, h); g.strokeStyle = '#ff5a1f'; g.lineWidth = 1.7; for (let i = -4; i < 14; i++) { g.beginPath(); g.moveTo(i * 12, 0); g.lineTo(i * 12 + 50, h); g.moveTo(i * 12 + 50, 0); g.lineTo(i * 12, h); g.stroke(); } g.fillStyle = '#ff5a1f'; g.fillRect(0, 0, w, 5); g.fillRect(0, h - 5, w, 5); }, 2);
-    // Zielbogen als aufblasbarer Schlauch
+    // Finish arch as an inflatable tube
     const pts = [[-7.3, -0.4], [-7.3, 1.6], [-7.2, 3.6], [-6.5, 5.3], [-4.9, 6.2], [-2.5, 6.45], [0, 6.5], [2.5, 6.45], [4.9, 6.2], [6.5, 5.3], [7.2, 3.6], [7.3, 1.6], [7.3, -0.4]].map(q => V(q[0], q[1], 0)), curve = new T.CatmullRomCurve3(pts), arch = (a, b) => { const N = low ? 40 : 84, g = new T.TubeGeometry(curve, N, 0.56, low ? 8 : 14, false).toNonIndexed(), p = g.attributes.position, col = [], A = new T.Color(a), B = new T.Color(b), per = p.count / N; for (let i = 0; i < p.count; i++) { const s = Math.floor(i / per) / N, c = Math.floor(s * 14) % 2 ? A : B; col.push(c.r, c.g, c.b); } g.setAttribute('color', new T.Float32BufferAttribute(col, 3)); return g; };
     this.gArch = { start: arch('#1f63d6', '#ffffff'), fin: arch('#e2322d', '#ffffff') }; this.gFeet = merge([mound(1.15, -7.3), mound(1.15, 7.3)]);
   };
-  /* Streifen quer über die Piste, der dem Gelände folgt */
+  /* Strip across the trail that follows the terrain */
   World.prototype.strip = function (route, s0, s1, w, m) { const g = S.surf(24, 3, (u, v) => { const r = route.at(lerp(s1, s0, v)), d = lerp(w, -w, u), x = r.x + r.nx * d, z = r.z + r.nz * d; return V(x, this.height(x, z) + 0.05, z); }), o = new T.Mesh(g, m); o.receiveShadow = !this.low; o.frustumCulled = false; this.run.add(o); };
-  /* Tore, Duckbögen und Schanzen entlang der Piste */
+  /* Gates, duck arches and jumps along the trail */
   World.prototype.setup = function (route, sport) {
     const grp = this.run; while (grp.children.length) grp.remove(grp.children[0]); this.plant(route); const D = route.D, ev = [], R = rng(route.len), cyc = sport ? ['g', 'd', 'g', 'j', 'g', 'g', 'd', 'g', 'j', 'd'] : ['g', 'g', 'g', 'd', 'g', 'g', 'j', 'g', 'g', 'd', 'g', 'j']; let side = 1;
     for (let s = 55, i = 0; s < route.len - 45; s += D.gap, i++) { const t = cyc[i % cyc.length], r = route.at(s), w = Math.min(r.wl, r.wr, 15) - 4; let d = 0; if (t === 'g') { side = -side; d = side * w * (0.35 + R() * 0.45); } ev.push({ t, s, d, r, hw: t === 'g' ? D.gate : t === 'd' ? 4.2 : 3, got: [0, 0], n: i }); }
@@ -172,19 +172,19 @@
     const arch = (s, tx, k) => { const e = { r: route.at(s) }, g = new T.Group(); add(g, this.gArch[k], S.once('archm', () => S.gloss('#fff', { vertexColors: true, shininess: 35 }))); add(g, this.gFeet, S.vmat()); const b = add(g, rbox(11.6, 1.45, 0.14, 0.05), mat('#22314a'), 0, 5.0, 0); [0, PI].forEach(r => add(b, new T.PlaneGeometry(11.4, 1.28), mat('#fff', { map: tx }), 0, 0, r ? -0.075 : 0.075, 0, r, 0)); place(g, e, 0); };
     arch(route.len - 12, this.gFin, 'fin'); arch(9, signTex(route.name, '', D, 1280, 146), 'start');
     this.strip(route, route.len - 12.8, route.len - 11.2, 7, mat('#fff', { map: this.check })); this.strip(route, 8.75, 9.25, 7, mat('#e2322d'));
-    // Fangnetze außen in den Kurven
+    // Safety nets on the outside of the bends
     const nets = [], posts = []; for (let s = 24; s < route.len - 24; s += 2.6) { const k = route.at(s).k; if (Math.abs(k) < 0.0045) continue; const sd = k > 0 ? -1 : 1, P = q => { const r = route.at(q), d = sd * ((sd < 0 ? r.wl : r.wr) + 5.4), x = r.x + r.nx * d, z = r.z + r.nz * d; return V(x, this.height(x, z), z); }, a = P(s), b = P(s + 2.6); if (a.distanceTo(b) > 4.5) continue; nets.push([a, b]); posts.push(a); }
     if (nets.length) { const p = [], u = [], ix = [], h = 1.35; nets.forEach((q, i) => { const [a, b] = q; p.push(a.x, a.y, a.z, b.x, b.y, b.z, a.x, a.y + h, a.z, b.x, b.y + h, b.z); u.push(0, 0, 1, 0, 0, 1, 1, 1); ix.push(4 * i, 4 * i + 1, 4 * i + 2, 4 * i + 1, 4 * i + 3, 4 * i + 2); }); const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(u, 2)); g.setIndex(ix); g.computeVertexNormals(); const o = add(grp, g, mat('#fff', { map: this.netTex, transparent: true, alphaTest: 0.12, side: T.DoubleSide })); o.frustumCulled = false; const pm = new T.InstancedMesh(S.once('npost', () => merge([[new T.CylinderGeometry(0.025, 0.025, 1.6, 7), '#f2f5f9', M4(0, 0.75, 0)], [new T.SphereGeometry(0.045, 8, 6), '#ff5a1f', M4(0, 1.56, 0)]])), S.vmat(), posts.length), mm = new T.Matrix4(); posts.forEach((q, i) => pm.setMatrixAt(i, mm.makeTranslation(q.x, q.y, q.z))); pm.frustumCulled = false; grp.add(pm); }
     grp.traverse(q => { if (q.isMesh && !q.receiveShadow && !(q.material.map === this.netTex)) q.castShadow = cast; });
     route.ev = ev;
-    // Kurs: weiche Linie durch alle Tore, als blaue Farbe im Schnee
+    // Course: smooth line through all gates, painted blue in the snow
     const pts = [{ s: 0, d: 0 }].concat(ev.map(e => ({ s: e.s, d: e.d })), [{ s: route.len, d: 0 }]);
     route.line = s => { let i = 1; while (i < pts.length - 1 && pts[i].s < s) i++; const a = pts[i - 1], b = pts[i], k = clamp((s - a.s) / (b.s - a.s), 0, 1); return a.d + (b.d - a.d) * k * k * (3 - 2 * k); };
     const lp = [], li = []; let n = 0; for (let s = 12; s < route.len - 12; s += 1.25, n++) { const r = route.at(s), d = route.line(s); [-0.17, 0.17].forEach(w => { const x = r.x + r.nx * (d + w), z = r.z + r.nz * (d + w); lp.push(x, this.height(x, z) + 0.035, z); }); if (n && n % 5) li.push(2 * n - 2, 2 * n - 1, 2 * n, 2 * n, 2 * n - 1, 2 * n + 1); }
     const lg = new T.BufferGeometry(); lg.setAttribute('position', new T.Float32BufferAttribute(lp, 3)); lg.setIndex(li);
     const lm = new T.Mesh(lg, new T.MeshBasicMaterial({ color: '#1c6cf0', transparent: true, opacity: 0.72, side: T.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); lm.frustumCulled = false; grp.add(lm); return route;
   };
-  World.prototype.ribbon = function (route) {          // Leuchtband für die Übersicht
+  World.prototype.ribbon = function (route) {          // Glowing ribbon for the overview
     if (this.rib) { this.scene.remove(this.rib); this.rib.geometry.dispose(); } if (!route) { this.rib = null; return; }
     const p = [], ix = []; let k = 0; for (let s = 0; s <= route.len; s += 6, k++) { const r = route.at(s);[-6, 6].forEach(d => { const x = r.x + r.nx * d, z = r.z + r.nz * d; p.push(x, this.height(x, z) + 3, z); }); if (k) ix.push(2 * k - 2, 2 * k - 1, 2 * k, 2 * k, 2 * k - 1, 2 * k + 1); }
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setIndex(ix); this.rib = new T.Mesh(g, new T.MeshBasicMaterial({ color: route.D.c === '#14181f' ? '#e23a2e' : route.D.c, side: T.DoubleSide, fog: false })); this.scene.add(this.rib);

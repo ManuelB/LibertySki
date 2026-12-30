@@ -1,5 +1,5 @@
-rangliste.json
+leaderboard.json
 __pycache__/
 .playwright-mcp/
-zertifikat/
-netz.json
+certificate/
+net.json

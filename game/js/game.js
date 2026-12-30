@@ -65,6 +65,7 @@
   Player.prototype.skis = function () { const r = this.rack; while (r.children.length) r.remove(r.children[0]); [-0.09, 0.09].forEach(x => { const m = SkiGear.ski(this.mir.M); m.rotation.x = Math.PI / 2; m.position.set(x, 1.0, 0); r.add(m); }); r.traverse(o => { o.castShadow = !low; }); };
 
   const act = () => G.players.slice(0, G.n);
+  const stat = (name, data) => { if (window.SkiStats) SkiStats.send(name, data); };      // analytics.js may be off, missing or blocked
 
   /* ---------- Dressing room ---------- */
   function buildHut() {
@@ -247,7 +248,7 @@
   async function enter(code) {
     if (busy || inNet()) return; const name = NZ.cleanName($('nname').value); if (!name) { note('What is your name? A nickname is enough.'); $('nname').focus(); return; } if (code !== null && (!/^[A-Z2-9]+$/.test(code) || code.length !== codeLen())) { note('The code has ' + (codeLen() === 6 ? 'six' : 'eight') + ' characters.'); $('ncode').focus(); return; }
     busy = true; snd.init(); $('nopen').disabled = $('njoin').disabled = true; store.set('ski-net-name', name); G.n = 1; shared = 'net'; race = 0; racers = []; room = newRoom(); note('Allow camera and microphone …');
-    try { const t = await media(); if (room.direct) note(code ? 'Looking for the room …' : 'Opening the room …'); await room.enter(code, name); const l = store.get('ski-look', -1); G.players[0].wear(l >= 0 && l < SkiGear.LOOK.length ? l : room.slot); document.body.style.setProperty('--me', NZ.COLORS[room.slot]); tellMe(); go('net', true); note(t); }
+    try { const t = await media(); if (room.direct) note(code ? 'Looking for the room …' : 'Opening the room …'); await room.enter(code, name); stat(code ? 'room_join' : 'room_open'); const l = store.get('ski-look', -1); G.players[0].wear(l >= 0 && l < SkiGear.LOOK.length ? l : room.slot); document.body.style.setProperty('--me', NZ.COLORS[room.slot]); tellMe(); go('net', true); note(t); }
     catch (e) { console.warn(e); quit(); go('net'); note(e.message); }
     busy = false; $('nopen').disabled = $('njoin').disabled = false;
   }
@@ -313,7 +314,7 @@
     if (one(st) || st === 'ready' || st === 'board') world.scene.fog.density = 0.0004;
     if (st === 'count') { G.route = world.setup(world.routes[G.trail], !!G.sport); world.scene.fog.density = 0.0022; showSkiers(true); act().forEach(p => { p.reset(); p.input.recalibrate(); stepRun(p, 0.016); say(p, ''); }); G.cnt = 3.99; G.endT = 0; miniBase(); }
     if (st === 'run') { act().forEach(p => { p.input.locked = true; }); G.runT = 0; }
-    if (st === 'count') { ghosts.forEach(g => g.start()); showSkiers(true); }
+    if (st === 'count') { ghosts.forEach(g => g.start()); showSkiers(true); stat('game_start', { mode: inNet() ? 'network' : G.n > 1 ? 'two_players' : 'one_player', control: camOn() ? 'camera' : tch() ? 'touch' : 'keyboard' }); }
     if (st === 'result') result(); if (st === 'board') board(); if (inNet()) { tellMe(); tiles(); }
     if (tracker && tracker.on) tracker.setPlayers(one(st) ? 1 : G.n).catch(err); if (link && (TV || !room)) link.send({ t: 'mode', players: one(st) ? 1 : G.n }); ui(); snd.wind(0);
     const f = st === 'net' ? $(inNet() ? 'ngo' : 'nopen') : document.querySelector('.scr.' + st + ' .main'); if (f && f.focus) try { f.focus({ preventScroll: true }); } catch (e) { }
@@ -368,6 +369,7 @@
     G.resT = G.t + 1.6; const R = G.route, ps = act(), m = (R.top - R.bottom) * G.n, tot = store.get('ski-hm', 0) + m; store.set('ski-hm', tot); $('rtrail').textContent = R.name;
     const sc = ps.map(score), key = 'ski-best-' + R.id, best = store.get(key, 0), top = Math.max.apply(0, sc.map(q => q.sum)); let win = -1, ti;
     if (G.n > 1) { const d = sc[0].sum - sc[1].sum; win = Math.abs(d) < 5 ? -1 : d > 0 ? 0 : 1; ti = win < 0 ? 'It\'s a tie!' : 'Player ' + (win + 1) + ' wins!'; } else ti = top > best && best > 0 ? 'New record!' : top + ' points';
+    ps.forEach((p, i) => { if (p.done) stat('run_finish', { trail: R.id, level: G.sport ? 'sport' : 'easy', points: sc[i].sum, squats: p.reps, seconds: Math.round(p.time) }); });
     if (top > best) store.set(key, top); $('rteam').textContent = ti; $('rteam').style.color = win === 0 ? '#c9370f' : win === 1 ? COL[1] : '#1a8242';
     $('rtot').textContent = (best ? 'Best run on this trail so far: ' + best + ' points. ' : '') + 'Together: ' + m + ' m of descent, ' + tot.toLocaleString('en-US') + ' m in total for your Stronghold.';
     $('rcards').innerHTML = ps.map((p, i) => { const q = sc[i], st = q.sum >= 700 ? 3 : q.sum >= 420 ? 2 : 1, bar = (n, v, mx, t) => '<div class="bar"><span>' + n + '</span><u><s style="width:' + clamp(v / mx * 100, 2, 100) + '%"></s></u><b>' + v + '</b><em>' + t + '</em></div>';

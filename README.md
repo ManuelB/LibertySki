@@ -19,11 +19,11 @@ A 3D ski game you control with your whole body. A webcam watches you lean, squat
 |---|---|---|
 | One or two players on one screen | yes | yes |
 | Body control with the webcam | yes | yes |
-| Up to five people online with video and voice | no | yes |
+| Up to five people online with video and voice | yes | yes |
 | Leaderboard | no | yes |
 | TV shows the game, laptop camera controls it | no | yes |
 
-The browser version is a static page on GitHub Pages. Playing online and the leaderboard need a small server, and that is what `start.py` provides. It only needs Python 3, no other packages.
+The browser version is a static page on GitHub Pages. The leaderboard and the TV need a small server, and that is what `start.py` provides. It only needs Python 3, no other packages.
 
 ```sh
 git clone https://github.com/ManuelB/LibertySki.git
@@ -57,15 +57,25 @@ Gates and obstacles 420, blue line 180, speed 400. Speed only counts in proporti
 
 Up to five devices ski the same trail at the same time, one person per device. Everyone can see and talk to each other.
 
-1. Run `python3 start.py`, open `http://localhost:8080` and choose "Play online together"
+1. Open the [game in your browser](https://manuelb.github.io/LibertySki/) and choose "Network mode"
 2. Enter a nickname, choose "Open a new room", and allow camera and microphone
 3. Send the link from the room to the others. Whoever opened the room picks level and trail and starts the race
+
+A room exists as long as someone is in it. If the host leaves, the person who has been there longest takes over. If the connection drops, the game rejoins on its own.
+
+Video, voice and game state travel encrypted and directly between the devices (WebRTC). To find each other, the browsers use [Trystero](https://github.com/dmotz/trystero) and public Nostr relays. The relays see your IP address, but neither the room code nor video, voice or game data. The browser also asks a public STUN server from Google for its own address. Everyone in a room connects directly and can therefore see the IP addresses of the others, so only share the code with people you know.
+
+If a room cannot be found, check the code and the clock of your device. A clock that is more than a minute off gets in the way. Strict company, school or mobile networks can block direct connections. The players affected then cannot join, or have no video and voice with each other. [Why Trystero?](docs/network-options.md)
+
+### With your own server
+
+`start.py` offers network mode without any public relays. Run `python3 start.py`, open `http://localhost:8080` and continue as above.
 
 **On the same Wi-Fi:** the others open `https://<address of the laptop>:8443`. The `s` matters, otherwise the browser blocks camera and microphone. The certificate is self-signed, so the browser warns you the first time. Accepting it once is enough. If a firewall blocks the port on Ubuntu, run `sudo ufw allow 8443/tcp`.
 
 **Over the internet:** the laptop needs a public HTTPS address. The easiest way is `cloudflared` by Cloudflare, which works without an account: `cloudflared tunnel --url http://localhost:8080`. Everyone then opens the `https://` address it prints, including the laptop itself. While the tunnel is running, anyone who knows the address can reach the game. A room can only be entered with its code. The path from the laptop to the TV stays closed from outside.
 
-Video, voice and game state travel encrypted and directly between the devices (WebRTC). `start.py` only introduces them to each other. If the direct path fails, the game state goes through `start.py` instead, but video and voice are missing. When devices from the internet take part, the browser asks a Google STUN server for its own address. This does not happen on a home network. Strict company or mobile networks need a TURN server, which you can add in a file called `net.json` next to `start.py`:
+`start.py` only introduces the devices to each other. If the direct path fails, the game state goes through `start.py` instead, but video and voice are missing. When devices from the internet take part, the browser asks a Google STUN server for its own address. This does not happen on a home network. Strict company or mobile networks need a TURN server, which you can add in a file called `net.json` next to `start.py`:
 
 ```json
 { "iceServers": [{ "urls": "stun:stun.example.org" }, { "urls": "turn:turn.example.org", "username": "name", "credential": "secret" }] }
@@ -91,6 +101,7 @@ The leaderboard on your home network is stored in `leaderboard.json` next to `st
 
 - Trails, lifts and elevation: OpenSkiMap.org, © OpenStreetMap contributors, [ODbL](https://opendatacommons.org/licenses/odbl/). The terrain between the data points is interpolated.
 - Body detection: MediaPipe Pose (Google), Apache 2.0
+- Introducing players to each other: Trystero 0.27.0 with noble-secp256k1, MIT
 - 3D: three.js r128, MIT. Font: Barlow, OFL.
 - Characters: Microsoft Rocketbox, `Female_Child_01`, MIT, © 2020 Microsoft. Converted and recoloured.
 - Trees, snow, rock and sky (`game/data/tex`): Poly Haven, CC0. Based on `fir_tree_01`, `bark_willow`, `snow_02`, `rock_boulder_dry` and `winter_lake_01`, baked into small textures.

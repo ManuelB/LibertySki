@@ -1,15 +1,17 @@
 /* Playing online together: a room for up to five devices.
-   The server only does the introductions. Video, voice and game state go directly between the devices over WebRTC, everyone with everyone.
+   The server only does the introductions. Without start.py, p2p.js takes over that part. Video, voice and game state go directly between the devices over WebRTC, everyone with everyone.
    Deliberately without ?. and ??, as in pose.js, so older TVs can parse the file. */
 (function () {
   'use strict';
   const COLORS = ['#ff5a2c', '#1f5fff', '#1f9d4d', '#a63fd1', '#d99a00'];
-  const WHY = { code: 'This room does not exist. Check the code.', full: 'The room is full, it holds five.', busy: 'Too many rooms are open right now.' };
+  const WHY = { code: 'This room does not exist. Check the code.', full: 'The room is full, it holds five.', busy: 'Too many rooms are open right now.',
+    empty: 'Nobody is in this room. Check the code and the clock of your device. A room only exists while someone is in it.', relay: 'The public relays cannot be reached. Check your internet connection.' };
   const cleanName = s => String(s || '').replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 16);
 
   /* on: { change(), msg(peer, m), pos(peer, a), open(peer), leave(peer), lost(text) } */
-  function Room(on) {
-    this.on = on; this.ws = null; this.code = ''; this.id = 0; this.slot = 0; this.name = ''; this.host = 0; this.peers = new Map();
+  /* direct: no server of our own, find each other through public relays */
+  function Room(on, direct) {
+    this.on = on; this.direct = !!direct; this.ws = null; this.code = ''; this.id = 0; this.slot = 0; this.name = ''; this.host = 0; this.peers = new Map();
     this.audio = null; this.video = null; this.micOn = true; this.camOn = true; this.key = Math.random().toString(36).slice(2) + Date.now().toString(36); this.tries = 0; this.beat = 0;
   }
   const P = Room.prototype;
@@ -21,7 +23,7 @@
   P.enter = function (code, name) {
     this.name = cleanName(name) || 'Guest'; this.want = code; const self = this;
     return new Promise((ok, no) => {
-      let ws; try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/net'); } catch (e) { return no(e); }
+      let ws; try { ws = self.direct ? new window.SkiP2P.Mesh() : new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/net'); } catch (e) { return no(e); }
       self.ws = ws; let done = false; const fail = t => { if (!done) { done = true; self.ws = null; ws.close(); no(new Error(t)); } };
       ws.onopen = () => ws.send(JSON.stringify({ t: code ? 'join' : 'open', code, name: self.name, key: self.key }));
       ws.onmessage = e => {
@@ -89,7 +91,7 @@
   };
   P.apply = function () { if (this.audio) this.audio.enabled = this.micOn; if (this.video) this.video.enabled = this.camOn; this.send({ t: 'av', mic: this.micOn && !!this.audio, cam: this.camOn && !!this.video }); this.on.change(); };
   P.drop = function (p) { if (p.gone) return; clearTimeout(p.timer); if (p.pc) { p.pc.onicecandidate = p.pc.ontrack = p.pc.oniceconnectionstatechange = null; p.pc.close(); } if (this.peers.get(p.id) === p) this.peers.delete(p.id); p.gone = true; this.on.leave(p); };
-  P.leave = function () { clearInterval(this.beat); this.raw({ t: 'bye' }); const ws = this.ws; this.ws = null; this.id = 0; this.code = ''; if (ws) ws.close(); this.list().forEach(p => this.drop(p)); if (this.audio) this.audio.stop(); if (this.video) this.video.stop(); this.audio = this.video = null; this.on.change(); };
+  P.leave = function () { clearInterval(this.beat); this.raw({ t: 'bye' }); const ws = this.ws; this.ws = null; this.id = 0; this.code = ''; if (ws) ws.close(); else if (this.direct) window.SkiP2P.end(); this.list().forEach(p => this.drop(p)); if (this.audio) this.audio.stop(); if (this.video) this.video.stop(); this.audio = this.video = null; this.on.change(); };
 
   /* ---------- Messages ---------- */
   P.parse = function (p, s) { let m; if (typeof s !== 'string' || s.length > 6000) return; try { m = JSON.parse(s); } catch (e) { return; } this.got(p, m); };

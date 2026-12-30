@@ -10,7 +10,8 @@
   const mat = (c, o) => new T.MeshLambertMaterial(Object.assign({ color: c }, o || {}));
   const gloss = (c, o) => new T.MeshPhongMaterial(Object.assign({ color: c, shininess: 55, specular: '#3c424c' }, o || {}));
   const vmat = () => once('vmat', () => mat('#fff', { vertexColors: true })), vgloss = () => once('vgloss', () => gloss('#fff', { vertexColors: true }));
-  function tex(w, h, draw, k) { k = k || 1; const c = document.createElement('canvas'); c.width = w * k; c.height = h * k; const g = c.getContext('2d'); g.scale(k, k); draw(g, w, h); const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; return t; }
+  /* willReadFrequently hält das Bild im Hauptspeicher. So überlebt es, wenn der Grafiktreiber neu startet, sonst würde die Textur schwarz. */
+  function tex(w, h, draw, k) { k = k || 1; const c = document.createElement('canvas'); c.width = w * k; c.height = h * k; const g = c.getContext('2d', { willReadFrequently: true }); g.scale(k, k); draw(g, w, h); const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; return t; }
   /* Kleine Umgebung aus Himmel, Waldrand und Schnee, spiegelt sich in Brille und Helm */
   const env = () => once('env', () => {
     const face = kind => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); if (kind === 'up') { g.fillStyle = '#5f9fe0'; g.fillRect(0, 0, 64, 64); } else if (kind === 'down') { g.fillStyle = '#dfe8f4'; g.fillRect(0, 0, 64, 64); } else { const q = g.createLinearGradient(0, 0, 0, 64); q.addColorStop(0, '#5f9fe0'); q.addColorStop(0.34, '#cfe3f7'); q.addColorStop(0.46, '#ffe3c4'); q.addColorStop(0.5, '#ffffff'); q.addColorStop(1, '#dfe8f4'); g.fillStyle = q; g.fillRect(0, 0, 64, 64); g.fillStyle = '#23443c'; for (let i = 0; i < 16; i++) { const y = 6 + (i * 7) % 5; g.beginPath(); g.moveTo(i * 4 - 1, 33); g.lineTo(i * 4 + 2, 33 - y); g.lineTo(i * 4 + 5, 33); g.fill(); } if (kind === 'sun') { const s = g.createRadialGradient(20, 14, 0, 20, 14, 14); s.addColorStop(0, '#ffffff'); s.addColorStop(0.35, '#fff6dc'); s.addColorStop(1, 'rgba(255,240,210,0)'); g.fillStyle = s; g.fillRect(0, 0, 64, 64); } } return c; };
@@ -173,7 +174,10 @@
   /* ---------- Das Kind: geskinntes Modell (Microsoft Rocketbox, MIT), eingekleidet in Skisachen ---------- */
   const LOOK = [
     { skin: 'gesicht0', dark: '#a9763c', mid: '#dcae68', light: '#fbdc9c', curl: 1, glasses: '#1d2f63', size: 1, leg: 0.9, head: 1.06 },          // goldblond, wuschelig, blaue Brille
-    { skin: 'gesicht1', dark: '#b79a66', mid: '#eedfae', light: '#fffbe6', curl: 0, glasses: null, size: 0.86, leg: 0.8, head: 1.2 }             // hellblond, glatt, Pony
+    { skin: 'gesicht1', dark: '#b79a66', mid: '#eedfae', light: '#fffbe6', curl: 0, glasses: null, size: 0.86, leg: 0.8, head: 1.2 },            // hellblond, glatt, Pony
+    { skin: 'gesicht0', dark: '#2c1a10', mid: '#5a3821', light: '#8a5c38', curl: 1, glasses: null, size: 0.96, leg: 0.88, head: 1.08, tone: '#e6bf9c' },       // braun, lockig
+    { skin: 'gesicht0', dark: '#0d0b0c', mid: '#1f1a1b', light: '#3d3536', curl: 0, glasses: null, size: 0.93, leg: 0.86, head: 1.1, tone: '#a9774f' },        // schwarz, glatt
+    { skin: 'gesicht1', dark: '#7c2f12', mid: '#c25a24', light: '#ee9656', curl: 1, glasses: '#7a2230', size: 0.9, leg: 0.83, head: 1.14 }                      // rot, lockig, rote Brille
   ];
   let KID = null; const FACES = [];
   async function load() {
@@ -218,10 +222,10 @@
   const gog = (a, k, r) => { const az = 0.78 * k * sq(Math.cos(a)); let el = 0.29 * k * sq(Math.sin(a)); if (el < 0) el *= 1 - 0.42 * Math.exp(-Math.pow(az / 0.2, 2)); return V(r * Math.cos(el) * Math.sin(az), -0.018 + r * Math.sin(el), -r * 1.04 * Math.cos(el) * Math.cos(az)); };
   const HC = V(0, 1.612, 0.04), HS = 0.8;                       // Sitz des Helms im Ruhemodell
 
-  /* id: 0 oder 1, wählt das Kind */
+  /* id: 0 bis 4, wählt das Kind */
   function Skier(pants, id) {
     const L = LOOK[id || 0], g = this.group = new T.Group(), body = this.body = new T.Group(); g.add(body); body.scale.setScalar(L.size); this.look = L;
-    const M = this.M = { pants: gloss('#fff', { skinning: true, map: pantsTex(pants), bumpMap: bump(1, 0.16), bumpScale: 0.02, shininess: 12, specular: '#22262e' }), head: gloss('#fff', { skinning: true, map: FACES[id || 0], shininess: 14, specular: '#1d1613' }), ski: shiny('#fff', 0.08) };
+    const M = this.M = { pants: gloss('#fff', { skinning: true, map: pantsTex(pants), bumpMap: bump(1, 0.16), bumpScale: 0.02, shininess: 12, specular: '#22262e' }), head: gloss(L.tone || '#fff', { skinning: true, map: FACES[id || 0], shininess: 14, specular: '#1d1613' }), ski: shiny('#fff', 0.08) };
     M.jacket = gloss('#fff', { skinning: true, bumpMap: bump(6, 0.1), bumpScale: 0.03, shininess: 22, specular: '#2c3038' }); M.sleeve = gloss('#fff', { skinning: true, bumpMap: bump(7, 0.1), bumpScale: 0.026, shininess: 22, specular: '#2c3038' });
     const B = this.B = {}; this.bones = BN.map(() => { const b = new T.Bone(); b.matrixAutoUpdate = false; body.add(b); return b; }); const skel = new T.Skeleton(this.bones, BN.map(() => new T.Matrix4()));
     ['head', 'jacket', 'sleeve', 'pants'].forEach(z => { const m = new T.SkinnedMesh(KID.geo[z], M[z]); m.frustumCulled = false; body.add(m); m.bind(skel, new T.Matrix4()); });
@@ -232,7 +236,7 @@
       const p = B['po' + k] = new T.Group(); add(p, POLE(), vgloss()); body.add(p);
     });
     // Kragen und Schlauchtuch
-    const c = B.col = new T.Group(), bm = once('buffm' + (id || 0), () => mat(id ? '#3f8cff' : '#ff6a3c')); add(c, once('collar', () => lathe([[0.098, -0.062], [0.095, -0.03], [0.085, 0.0], [0.082, 0.028], [0.076, 0.032], [0.066, 0.02]], { rings: 16, seg: 22, puffs: 2, amp: 0.006, sz: 1.02 })), once('colm', () => gloss('#232b37', { shininess: 20 })));
+    const c = B.col = new T.Group(), bm = once('buffm' + (id || 0), () => mat(id % 2 ? '#3f8cff' : '#ff6a3c')); add(c, once('collar', () => lathe([[0.098, -0.062], [0.095, -0.03], [0.085, 0.0], [0.082, 0.028], [0.076, 0.032], [0.066, 0.02]], { rings: 16, seg: 22, puffs: 2, amp: 0.006, sz: 1.02 })), once('colm', () => gloss('#232b37', { shininess: 20 })));
     add(c, once('buff', () => lathe([[0.062, -0.01], [0.073, 0.012], [0.074, 0.036], [0.069, 0.056], [0.06, 0.06]], { rings: 16, seg: 22, puffs: 3, amp: 0.006, sz: 1.04 })), bm); body.add(c);
     // Kopf: Helm, Skibrille, Brille, Haare
     const h = B.head = new T.Group(), gg = B.gog = new T.Group(); body.add(h); add(h, once('hair' + (id || 0), () => mergeUV(hair(L))), hm); h.add(gg);
@@ -279,5 +283,5 @@
       const p = B['po' + s]; p.visible = !!o.poles; if (o.poles) { p.position.copy(J['ha' + s]); p.rotation.x = -(o.crouch || 0) * 1.0 - 0.25 - (o.push || 0) * 0.8; }
     });
   };
-  window.SkiGear = { Skier, load, HELMETS, JACKETS, SKIS, tex, mat, gloss, shiny, add, merge, rbox, lathe, surf, ball, horn, M4, vmat, vgloss, once, ski };
+  window.SkiGear = { LOOK, Skier, load, HELMETS, JACKETS, SKIS, tex, mat, gloss, shiny, add, merge, rbox, lathe, surf, ball, horn, M4, vmat, vgloss, once, ski };
 })();

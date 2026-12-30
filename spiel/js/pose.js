@@ -93,9 +93,10 @@
     this.video = document.createElement('video'); this.video.muted = true; this.video.setAttribute('playsinline', '');
     this.cv = [0, 1].map(() => document.createElement('canvas')); this.fps = 0;
   }
-  Tracker.prototype.start = async function (status) {
+  const CAMERA = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, facingMode: 'user' };
+  Tracker.prototype.start = async function (status, ready) {      // ready: schon geöffnete Kamera, sonst wird sie hier geöffnet
     status('Kamera wird geöffnet');
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, facingMode: 'user' } });
+    const stream = ready || await navigator.mediaDevices.getUserMedia({ audio: false, video: CAMERA });
     this.stream = stream; this.video.srcObject = stream; await this.video.play();
     status('Körpererkennung wird geladen');
     if (!window.Pose) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = this.base + 'pose.js'; s.onload = ok; s.onerror = () => no(new Error('Körpererkennung nicht gefunden')); document.head.appendChild(s); });
@@ -175,5 +176,5 @@
   const three = (a, k) => { const o = []; for (let i = 0; i + 2 < a.length; i += 3) { const p = { x: +a[i], y: +a[i + 1] }; p[k] = +a[i + 2]; o.push(p); } return o; };
   const unpack = p => p && Array.isArray(p.l) && p.l.length === 99 ? { a: +p.a || 1, l: three(p.l, 'v'), w: Array.isArray(p.w) && p.w.length === 99 ? three(p.w, 'z') : null } : null;
 
-  window.SkiPose = { PoseInput, Tracker, Link, drawSkeleton, pack, unpack, clamp };
+  window.SkiPose = { CAMERA, PoseInput, Tracker, Link, drawSkeleton, pack, unpack, clamp };
 })();

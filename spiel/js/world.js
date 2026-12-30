@@ -28,7 +28,7 @@
     this.nx = nx; this.nz = nz; this.h = h; this.st = G.step / fine; this.x0 = G.x0; this.z0 = G.z0; const W = this.W = (nx - 1) * this.st, D = this.D = (nz - 1) * this.st;
 
     // Pistenmaske und Oberfläche
-    const px = low ? 1024 : 2048, cv = document.createElement('canvas'); cv.width = px; cv.height = px; const g = cv.getContext('2d'), X = x => (x - G.x0) / W * px, Z = z => (z - G.z0) / D * px;
+    const px = low ? 1024 : 2048, cv = document.createElement('canvas'); cv.width = px; cv.height = px; const g = cv.getContext('2d', { willReadFrequently: true }), X = x => (x - G.x0) / W * px, Z = z => (z - G.z0) / D * px;
     const paint = (ctx, grow) => { ctx.lineJoin = ctx.lineCap = 'round'; ctx.lineWidth = grow * px / W; data.polys.forEach(p => { ctx.beginPath(); p[1].forEach(q => ctx.lineTo(X(q[0]), Z(q[1]))); ctx.closePath(); ctx.fill(); ctx.stroke(); }); ctx.lineWidth = 20 * px / W; data.routes.forEach(r => { ctx.beginPath(); r.pts.forEach(q => ctx.lineTo(X(q[0]), Z(q[1]))); ctx.stroke(); }); };
     g.fillStyle = g.strokeStyle = '#fff'; g.fillStyle = '#000'; g.fillRect(0, 0, px, px); g.fillStyle = '#fff'; paint(g, 5);
     const im = g.getImageData(0, 0, px, px).data; this.mask = new Uint8Array(px * px); for (let i = 0; i < px * px; i++) this.mask[i] = im[i * 4]; this.px = px;

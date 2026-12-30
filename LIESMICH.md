@@ -10,6 +10,26 @@ Kommt der TV nicht durch, blockiert meist die Firewall Port 8080. Unter Ubuntu: 
 
 Ruckelt es am TV, spiel am Laptop (`http://localhost:8080`) und verbinde ihn per HDMI mit dem TV.
 
+## Zusammen im Netz
+
+Bis zu fünf Geräte fahren gleichzeitig dieselbe Piste, eine Person pro Gerät. Alle sehen sich und können miteinander reden.
+
+1. `python3 start.py` starten, `http://localhost:8080` öffnen und „Zusammen im Netz“ wählen
+2. Spitzname eingeben, „Neuen Raum öffnen“, Kamera und Mikrofon erlauben
+3. Den Link aus dem Raum an die anderen schicken. Wer den Raum geöffnet hat, wählt Stufe und Piste und startet
+
+**Im selben WLAN:** Die anderen öffnen `https://<Adresse des Laptops>:8443`. Das `s` ist wichtig, sonst sperrt der Browser Kamera und Mikrofon. Das Zertifikat ist selbst erstellt, deshalb warnt der Browser beim ersten Mal, einmal bestätigen reicht. Blockiert die Firewall, hilft unter Ubuntu `sudo ufw allow 8443/tcp`.
+
+**Über das Internet:** Der Laptop braucht dafür eine öffentliche HTTPS-Adresse. Am einfachsten geht das mit `cloudflared` von Cloudflare, ohne Konto: `cloudflared tunnel --url http://localhost:8080`. Die angezeigte `https://`-Adresse öffnen dann alle, auch der Laptop selbst. Solange der Tunnel läuft, ist das Spiel für jeden erreichbar, der die Adresse kennt. In einen Raum kommt man nur mit dessen Code. Der Weg vom Laptop zum Fernseher bleibt von außen gesperrt.
+
+Bild, Ton und Spielstand laufen verschlüsselt direkt zwischen den Geräten (WebRTC). `start.py` vermittelt nur. Klappt der direkte Weg nicht, läuft der Spielstand über `start.py`, Bild und Ton fehlen dann. Sind Geräte aus dem Internet dabei, fragt der Browser einen STUN-Server von Google nach der eigenen Adresse, im Heimnetz passiert das nicht. Strenge Firmen- oder Mobilfunknetze brauchen einen eigenen TURN-Server. Der steht dann in `netz.json` neben `start.py`:
+
+```json
+{ "iceServers": [{ "urls": "stun:stun.example.org" }, { "urls": "turn:turn.example.org", "username": "name", "credential": "geheim" }] }
+```
+
+Der Fernseher kann mitfahren und die anderen sehen und hören, sendet aber selbst weder Bild noch Ton. Dafür besser am Laptop spielen und ihn per HDMI anschließen.
+
 ## Bewegungen
 
 | Bewegung | im Menü | auf der Piste |

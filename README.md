@@ -101,7 +101,7 @@ The leaderboard on your home network is stored in `leaderboard.json` next to `st
 
 **The game itself** has no accounts and no ads. Body detection runs in your browser, and the camera image stays on your device unless you join an online room. Nicknames, best results and settings are stored in your browser. The website is hosted by GitHub, which sees your IP address like any web host. What others can see in network mode is described under [Playing online together](#playing-online-together).
 
-**Statistics** can be switched on for the [website](https://manuelb.github.io/LibertySki/) only, never with `start.py` or in copies of this repository. They use Google Analytics and are off until the maintainer has entered a measurement ID in [`game/js/analytics.js`](game/js/analytics.js). Then the start screen asks a grown-up. Without a "Yes", nothing is loaded from Google Analytics and no cookie is set. The game is the same either way. The answer is stored in the browser and can be changed at any time with the "Statistics" button on the start screen. "No" also deletes the cookies.
+**Statistics** exist only on the [website](https://manuelb.github.io/LibertySki/), never with `start.py` or in copies of this repository. They use Google Analytics, set up in [`game/js/analytics.js`](game/js/analytics.js). The start screen asks a grown-up first. Without a "Yes", nothing is loaded from Google Analytics and no cookie is set. The game is the same either way. The answer is stored in the browser and can be changed at any time with the "Statistics" button on the start screen. "No" also deletes the cookies.
 
 After a "Yes", Google Analytics receives:
 
@@ -111,8 +111,11 @@ After a "Yes", Google Analytics receives:
 | a run starts | one player, two players or network mode, and camera, touch or keyboard |
 | a run is finished | trail, level, points, squats and seconds |
 | a room is opened or joined | only that it happened, not the code |
+| automatically, by Google | first visit, start of a session, time on the page and scrolling |
 
 It never receives nicknames, room codes, camera images, body positions or leaderboard entries. Google signals, personalised ads and everything else related to ads are switched off. Google's script runs in an empty frame of its own, so it cannot read along in the game. [How Google uses information from sites that use its services](https://policies.google.com/technologies/partner-sites)
+
+Google also processes this data in the U.S. The legal basis is your consent. Responsible for the website: Manuel Blechschmidt, contact through [GitHub issues](https://github.com/ManuelB/LibertySki/issues).
 
 ## Sources and licences
 

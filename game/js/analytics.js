@@ -3,7 +3,7 @@
    Deliberately without ?. and ??, as in pose.js, so older TVs can parse the file. */
 (function () {
   'use strict';
-  const ID = '';      // <- the GA4 measurement ID goes here, for example 'G-ABC123DEF4'. As long as it is empty, everything in this file is off
+  const ID = 'G-7F5T2ZYSE0';      // GA4 measurement ID. The property is shared with other pages on this host, reports tell them apart by the title 'Liberty Ski'. Empty = everything in this file is off
   const HOST = 'manuelb.github.io', KEY = 'ski-stats', PATH = location.pathname.replace(/[^/]*$/, '');
   /* Tests set window.SkiStatsTest = 'G-…' before this file loads and may then run on any address. No link and no stored value can do that. */
   const test = window.SkiStatsTest, id = test || ID; if (!/^G-[A-Z0-9]+$/.test(id) || !test && location.hostname !== HOST) return;

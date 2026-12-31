@@ -20,10 +20,11 @@ A 3D ski game you control with your whole body. A webcam watches you lean, squat
 | One or two players on one screen | yes | yes |
 | Body control with the webcam | yes | yes |
 | Up to five people online with video and voice | yes | yes |
-| Leaderboard | no | yes |
+| Leaderboard | public, one for each trail | on your home network, one for each trail |
+| [Statistics](#privacy) | a grown-up has to agree before the game opens | none |
 | TV shows the game, laptop camera controls it | no | yes |
 
-The browser version is a static page on GitHub Pages. The leaderboard and the TV need a small server, and that is what `start.py` provides. It only needs Python 3, no other packages.
+The browser version is a static page on GitHub Pages. The TV and a leaderboard of your own need a small server, and that is what `start.py` provides. It only needs Python 3, no other packages.
 
 ```sh
 git clone https://github.com/ManuelB/LibertySki.git
@@ -105,9 +106,9 @@ On your home network, the leaderboards are stored in `leaderboard.json` next to 
 
 **The game itself** has no accounts and no ads. Body detection runs in your browser, and the camera image stays on your device unless you join an online room. Nicknames, best results and settings are stored in your browser. The website is hosted by GitHub, which sees your IP address like any web host. What others can see in network mode is described under [Playing online together](#playing-online-together).
 
-**Statistics** exist only on the [website](https://manuelb.github.io/LibertySki/), never with `start.py` or in copies of this repository. They use Google Analytics and the maker's own [Crypto Manager](https://github.com/ManuelB/crypto-manager), set up in [`game/js/analytics.js`](game/js/analytics.js). The start screen asks a grown-up first. Without a "Yes", nothing is loaded from Google Analytics, nothing is sent to Crypto Manager and no cookie is set. The game is the same either way. The answer is stored in the browser and can be changed at any time with the "Statistics" button on the start screen. "No" also deletes the cookies and the IDs.
+**Statistics** exist only on the [website](https://manuelb.github.io/LibertySki/), never with `start.py` or in copies of this repository. They use Google Analytics and the maker's own [Crypto Manager](https://github.com/ManuelB/crypto-manager), set up in [`game/js/analytics.js`](game/js/analytics.js). **They are the condition for playing on the website:** the first thing you see there is a question to a grown-up, and the game only opens after "Agree and play". Before that, nothing is loaded from Google Analytics, nothing is sent to Crypto Manager and no cookie is set. If you do not want statistics, [run the game yourself](#two-ways-to-play). The answer is stored in the browser. "Statistics: on" on the start screen takes you back to it, and "Turn off" deletes the cookies and the IDs and closes the game.
 
-After a "Yes", Google Analytics receives:
+After you have agreed, Google Analytics receives:
 
 | When | What |
 |---|---|
@@ -130,7 +131,7 @@ Crypto Manager receives:
 | other buttons | sound, opening a leaderboard, adding or removing entries (not the name), entering a room (not its name) and why it failed |
 | the game has an error | kind of error and line of code |
 
-All of this is encrypted, and only the maker of the game can read it. It never receives nicknames, room names, camera images or body positions. When this list grew on 31 December 2026, the question was asked again; an earlier "Yes" only holds for Google Analytics.
+All of this is encrypted, and only the maker of the game can read it. It never receives nicknames, room names, camera images or body positions. When this list grew on 31 December 2026, the question was asked again; earlier answers only hold for Google Analytics.
 
 **The public leaderboard** is only loaded when you open it or add a run. An entry consists of the name you enter, trail, points, time, squats and jumps, and everyone can read it. "Remove my entries" asks the relays to delete them, but somebody may have made copies.
 

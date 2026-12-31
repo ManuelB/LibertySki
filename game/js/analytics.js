@@ -1,5 +1,5 @@
-/* Visitor statistics with Google Analytics 4 and, encrypted, for the owner's Crypto Manager (nostr.js). Only on the public website, and only after a grown-up has said yes on the start screen.
-   Without a yes there is no request to Google or to a relay and no cookie. Without this file, or if a blocker stops it, the game runs just the same.
+/* Visitor statistics with Google Analytics 4 and, encrypted, for the owner's Crypto Manager (nostr.js). Only on the public website, and only after a grown-up has agreed.
+   Before that there is no request to Google or to a relay and no cookie, and the website keeps the game closed (class gate, see index.html). Anywhere else, the game runs without this file and without the question.
    Deliberately without ?. and ??, as in pose.js, so older TVs can parse the file. */
 (function () {
   'use strict';
@@ -71,19 +71,24 @@
       gtag('event', name, g); } catch (e) { console.warn(e); }
   } };
 
-  /* The question on the start screen. said: true, false or null = not answered yet.
+  /* The question that comes before the game. said: true, false or null = not answered yet.
      Version 1 of the question only named Google, version 2 fewer details for the owner. A yes to them still holds for Google, but the question has to be asked again for the rest. */
   const V = 3;
   const $ = i => document.getElementById(i), read = () => { let v = null; try { v = JSON.parse(localStorage.getItem(KEY)); } catch (e) { } google = !!v && v.ok === true; said = !v || typeof v.ok !== 'boolean' || (v.ok && v.v !== V) ? null : v.ok; };
   let said = null, google = false; read();
-  /* open: someone wants to change the answer, or a small screen only had room for the button */
-  function show(open) { const c = document.querySelector('.start').classList; c.add('stats'); c.toggle('asking', open || said === null); c.toggle('open', open); $('stat').textContent = said === null ? 'Grown-ups: statistics?' : 'Statistics: ' + (said ? 'on' : 'off'); }
+  /* change: someone has agreed and wants to look at it again */
+  function show(change) {
+    const must = said !== true; document.querySelector('.start').classList.add('stats'); $('stat').textContent = 'Statistics: on';
+    document.body.classList.toggle('gate', must || change); $('askyes').textContent = must ? 'Agree and play' : 'Keep on'; $('askno').hidden = must;
+    $('asknote').textContent = must ? 'Without your agreement, the game cannot be played on this website. You can run it yourself without statistics, see "Details".' : 'You have agreed. If you turn the statistics off, the IDs in this browser are deleted and the game closes.';
+    if (must || change) $('askyes').focus(); else { const b = Array.from(document.querySelectorAll('.scr input, .scr button')).filter(q => q.offsetParent)[0]; if (b) b.focus(); }      // the keyboard is back on the game
+  }
   function apply() { try { if (google) start(); else stop(); deposit(said === true); } catch (e) { console.warn(e); } show(false); }
   function answer(ok) {
     said = google = ok; try { localStorage.setItem(KEY, JSON.stringify({ ok, v: V, at: new Date().toISOString().slice(0, 10) })); } catch (e) { }
-    apply(); const b = Array.from(document.querySelectorAll('.start button')).filter(q => q.offsetParent)[0]; if (b) b.focus();      // the keyboard is back on the game
+    apply();
   }
-  $('askyes').onclick = () => answer(true); $('askno').onclick = () => answer(false); $('stat').onclick = () => { show(true); $('askno').focus(); };
+  $('askyes').onclick = () => { if (said) show(false); else answer(true); }; $('askno').onclick = () => answer(false); $('stat').onclick = () => show(true);
   addEventListener('storage', e => { if (e.key === KEY || e.key === null) { read(); apply(); } });      // answered in another tab
   apply();
 })();

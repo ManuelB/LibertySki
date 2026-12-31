@@ -332,9 +332,12 @@
   function pick(k) { if (guest()) return; G.trail = k; if (G.state === 'board') { board(); return ui(); } world.ribbon(world.routes[k]); setAll(); ui(); viewed(); }
   let viewT = 0; function viewed() { clearTimeout(viewT); viewT = setTimeout(() => { if (G.state === 'trail') stat('trail_view', { trail: world.routes[G.trail].id }); }, 1500); }      // only trails someone stops at
 
+  /* The question about statistics is open. The website only offers the game with them, so if a blocker has stopped analytics.js, say so. */
+  const gated = () => document.body.classList.contains('gate');
+  if (location.hostname === 'manuelb.github.io' && !window.SkiStats) { document.body.classList.add('gate'); $('askyes').hidden = true; $('asknote').textContent = 'The question could not be loaded, probably because of a content blocker. Allow this page in the blocker and reload it. You can run the game yourself without statistics, see "Details".'; }
   /* body: a gesture in front of the camera, not a key */
   function nav(i, e, body) {
-    const p = G.players[i], st = G.state; if (st === 'result' && body && offering()) return;
+    const p = G.players[i], st = G.state; if (gated() || st === 'result' && body && offering()) return;
     if (e === 'back') { if (st === 'gear' && i < G.n && p.step > 0) { p.step--; p.cheer = 0; G.gearT = 0; snd.back(); ui(); } return; }      // dressing room: skis, jacket, helmet in reverse
     if (e === 'jump') { if (st === 'run' && i < G.n) jump(p); return; }
     if (e === 'push') { if (st === 'run' && i < G.n) push(p); return; }
@@ -443,11 +446,11 @@
   function sound() { snd.mute = !snd.mute; $('mute').textContent = snd.mute ? 'Sound on' : 'Sound off'; stat('sound', { on: !snd.mute }); }
   function bind() {
     bindNet();
-    const form = () => G.state === 'start' || G.state === 'net', spots = () => [].slice.call(document.querySelectorAll('.scr.' + G.state + ' button, .scr.' + G.state + ' input, .av button')).filter(b => b.offsetParent && !b.disabled);      // start and room screens also work with a TV remote
+    const form = () => gated() || G.state === 'start' || G.state === 'net', spots = () => [].slice.call(document.querySelectorAll(gated() ? '#ask button, #ask a' : '.scr.' + G.state + ' button, .scr.' + G.state + ' input, .av button')).filter(b => b.offsetParent && !b.disabled);      // start and room screens also work with a TV remote
     const K = { ArrowLeft: [0, 'l', 'left'], ArrowRight: [0, 'r', 'right'], ArrowDown: [0, 'd'], ArrowUp: [0, 'j', 'jump'], a: [1, 'l', 'left'], d: [1, 'r', 'right'], s: [1, 'd'], w: [1, 'j', 'jump'], e: [1, 'o', 'ok'] };
     const held = {}, free = k => { if (held[k]) held[k][0].kb[held[k][1]] = 0; delete held[k]; };      // remembers which player a key was pressed for
-    addEventListener('keydown', e => { if (e.target && e.target.tagName === 'INPUT' && (G.state !== 'net' || e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return; snd.init(); const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (e.keyCode === 10009 || k === 'Escape' || k === 'Backspace') { e.preventDefault(); return back(); } if (k === 'm') { sound(); return; }
-      if (k === 'Enter' || k === ' ') { e.preventDefault(); if (form()) { const b = document.activeElement; if (b && b.click && b.closest && b.closest('.scr')) return b.click(); return G.state === 'net' ? nav(0, 'ok') : go('players'); } if (G.state === 'run') return jump(G.players[0]); const g0 = G.state === 'gear' && G.n > 1 && G.players[0].step > 2 ? 1 : 0; return nav(g0, 'ok'); }
+    addEventListener('keydown', e => { if (e.target && e.target.tagName === 'INPUT' && (G.state !== 'net' || e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return; snd.init(); const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (e.keyCode === 10009 || k === 'Escape' || k === 'Backspace') { e.preventDefault(); if (gated()) { if (!$('askno').hidden) $('askyes').click(); return; } return back(); } if (k === 'm') { sound(); return; }
+      if (k === 'Enter' || k === ' ') { e.preventDefault(); if (form()) { const b = document.activeElement; if (b && b.click && b.closest && b.closest('.scr,#ask')) return b.click(); if (gated()) return; return G.state === 'net' ? nav(0, 'ok') : go('players'); } if (G.state === 'run') return jump(G.players[0]); const g0 = G.state === 'gear' && G.n > 1 && G.players[0].step > 2 ? 1 : 0; return nav(g0, 'ok'); }
       const m = K[k]; if (!m) return; e.preventDefault(); if (form()) { const b = spots(), i = b.indexOf(document.activeElement); if (b.length && k.length > 1) b[(i + (k === 'ArrowLeft' || k === 'ArrowUp' ? b.length - 1 : 1)) % b.length].focus(); return; }
       let i = m[0]; if (G.state === 'gear' && i === 0 && G.n > 1 && G.players[0].step > 2 && (m[1] !== 'd' || TV && G.players[1].step > 0)) i = 1; if (G.n === 1) i = 0; const p = G.players[i]; if (m[1] in p.kb) { free(k); held[k] = [p, m[1]]; p.kb[m[1]] = 1; } if (m[1] === 'd' && !e.repeat) nav(i, 'back'); if (m[2] && !(e.repeat && m[2] !== 'left' && m[2] !== 'right')) nav(i, m[2]); });
     addEventListener('keyup', e => free(e.key.length === 1 ? e.key.toLowerCase() : e.key));

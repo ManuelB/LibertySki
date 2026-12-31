@@ -58,14 +58,16 @@ Gates and obstacles 420, blue line 180, speed 400. Speed only counts in proporti
 Up to five devices ski the same trail at the same time, one person per device. Everyone can see and talk to each other.
 
 1. Open the [game in your browser](https://manuelb.github.io/LibertySki/) and choose "Network mode"
-2. Enter a nickname, choose "Open a new room", and allow camera and microphone
-3. Send the link from the room to the others. Whoever opened the room picks level and trail and starts the race
+2. Enter a nickname, choose "Enter room", and allow camera and microphone
+3. Whoever was in the room first picks level and trail and starts the race
 
-A room exists as long as someone is in it. If the host leaves, the person who has been there longest takes over. If the connection drops, the game rejoins on its own.
+The room is called **SkiFun** unless you type another name. On the website, everyone who plays the game can enter SkiFun, so camera and microphone stay off there until you choose "Show cam" and "Unmute". To be among yourselves, agree on a room name that strangers cannot guess, or choose "New private room" and send the link to the others.
 
-Video, voice and game state travel encrypted and directly between the devices (WebRTC). To find each other, the browsers use [Trystero](https://github.com/dmotz/trystero) and public Nostr relays. The relays see your IP address, but neither the room code nor video, voice or game data. The browser also asks a public STUN server from Google for its own address. Everyone in a room connects directly and can therefore see the IP addresses of the others, so only share the code with people you know.
+A room opens when the first person enters and exists as long as someone is in it. If the host leaves, the person who has been there longest takes over. If the connection drops, the game rejoins on its own.
 
-If a room cannot be found, check the code and the clock of your device. A clock that is more than a minute off gets in the way. Strict company, school or mobile networks can block direct connections. The players affected then cannot join, or have no video and voice with each other. [Why Trystero?](docs/network-options.md)
+Video, voice and game state travel encrypted and directly between the devices (WebRTC). To find each other, the browsers use [Trystero](https://github.com/dmotz/trystero) and public Nostr relays. The relays see your IP address, but neither the room name nor video, voice or game data. They could find out a simple room name by guessing. The browser also asks a public STUN server from Google for its own address. Everyone in a room connects directly and can therefore see the IP addresses of the others, so only share the room with people you know. In SkiFun, that can be strangers.
+
+If you end up alone in a room, check its name and the clock of your device. A clock that is more than a minute off gets in the way. Strict company, school or mobile networks can block direct connections. The players affected then cannot join, or have no video and voice with each other. [Why Trystero?](docs/network-options.md)
 
 ### With your own server
 
@@ -73,7 +75,7 @@ If a room cannot be found, check the code and the clock of your device. A clock 
 
 **On the same Wi-Fi:** the others open `https://<address of the laptop>:8443`. The `s` matters, otherwise the browser blocks camera and microphone. The certificate is self-signed, so the browser warns you the first time. Accepting it once is enough. If a firewall blocks the port on Ubuntu, run `sudo ufw allow 8443/tcp`.
 
-**Over the internet:** the laptop needs a public HTTPS address. The easiest way is `cloudflared` by Cloudflare, which works without an account: `cloudflared tunnel --url http://localhost:8080`. Everyone then opens the `https://` address it prints, including the laptop itself. While the tunnel is running, anyone who knows the address can reach the game. A room can only be entered with its code. The path from the laptop to the TV stays closed from outside.
+**Over the internet:** the laptop needs a public HTTPS address. The easiest way is `cloudflared` by Cloudflare, which works without an account: `cloudflared tunnel --url http://localhost:8080`. Everyone then opens the `https://` address it prints, including the laptop itself. While the tunnel is running, anyone who knows the address can reach the game. A room can only be entered with its name, so choose one that is hard to guess instead of SkiFun. The path from the laptop to the TV stays closed from outside.
 
 `start.py` only introduces the devices to each other. If the direct path fails, the game state goes through `start.py` instead, but video and voice are missing. When devices from the internet take part, the browser asks a Google STUN server for its own address. This does not happen on a home network. Strict company or mobile networks need a TURN server, which you can add in a file called `net.json` next to `start.py`:
 
@@ -95,9 +97,9 @@ If the TV cannot connect, a firewall is usually blocking port 8080. On Ubuntu, r
 
 ## Leaderboard
 
-On the [website](https://manuelb.github.io/LibertySki/), the leaderboard of the week is public. After a run on the trail of the week, enter a name and choose "Add to leaderboard". **Everyone on the internet can see it: use a pseudonym, not your real name.** "Remove my entries" on the leaderboard takes back everything that was added from your browser. There is no server behind it. Results travel through public [Nostr](https://nostr.com) relays and can be forged; the game only sorts out impossible ones.
+On the [website](https://manuelb.github.io/LibertySki/), every trail has its own public leaderboard, and a new one starts every month. Runs count on Sport level, with the camera, from start to finish and with a minimum number of squats that depends on the length of the trail. If a run does not count, the result page says why. After a run that counts, enter a name and choose "Add to leaderboard". **Everyone on the internet can see it: use a pseudonym, not your real name.** "Remove my entries" on the leaderboard takes back everything that was added from your browser. There is no server behind it. Results travel through public [Nostr](https://nostr.com) relays and can be forged; the game only sorts out impossible ones.
 
-The leaderboard on your home network is stored in `leaderboard.json` next to `start.py`.
+On your home network, the leaderboards are stored in `leaderboard.json` next to `start.py`.
 
 ## Privacy
 
@@ -117,9 +119,20 @@ After a "Yes", Google Analytics receives:
 
 It never receives nicknames, room codes, camera images, body positions or leaderboard entries. Google signals, personalised ads and everything else related to ads are switched off. Google's script runs in an empty frame of its own, so it cannot read along in the game. [How Google uses information from sites that use its services](https://policies.google.com/technologies/partner-sites)
 
-Crypto Manager receives visits, playing time, language, whether it is a touch device, the website you came from (only its name), the wallet address from an affiliate link if you used one, and for every finished run level, points and seconds. A random ID in the browser tells players apart. All of this is encrypted, and only the maker of the game can read it. It never receives nicknames, room codes, camera images or body positions.
+Crypto Manager receives:
 
-**The public leaderboard** is only loaded when you open it or add a run. An entry consists of the name you enter, points, time, squats and jumps, and everyone can read it. "Remove my entries" asks the relays to delete them, but somebody may have made copies.
+| When | What |
+|---|---|
+| always | a random ID for this browser, playing time, kind of device, operating system, browser, language, the website you came from (only its name), and the wallet address from an affiliate link if you used one |
+| before a run | the screens you see, how long loading and stepping back from the camera took, whether the camera worked, the gear you choose, trails you look at |
+| a run starts | trail, level, one player, two players or network mode with the number of players, and camera, touch or keyboard |
+| a run ends | points, seconds, squats, jumps, gates, top speed, frames per second, and what it lacks for the leaderboard. For an unfinished run, how far you got |
+| other buttons | sound, opening a leaderboard, adding or removing entries (not the name), entering a room (not its name) and why it failed |
+| the game has an error | kind of error and line of code |
+
+All of this is encrypted, and only the maker of the game can read it. It never receives nicknames, room names, camera images or body positions. When this list grew on 31 December 2026, the question was asked again; an earlier "Yes" only holds for Google Analytics.
+
+**The public leaderboard** is only loaded when you open it or add a run. An entry consists of the name you enter, trail, points, time, squats and jumps, and everyone can read it. "Remove my entries" asks the relays to delete them, but somebody may have made copies.
 
 Crypto Manager and the leaderboard use four public relays: nos.lol, relay.primal.net, nostr.mom and offchain.pub. They see your IP address and delete the data after about 100 days. The maker of the game keeps the statistics longer.
 

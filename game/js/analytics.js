@@ -8,13 +8,25 @@
   /* Tests set window.SkiStatsTest = 'G-…' before this file loads and may then run on any address. No link and no stored value can do that. */
   const test = window.SkiStatsTest, id = test || ID; if (!/^G-[A-Z0-9]+$/.test(id) || !test && location.hostname !== HOST) return;
 
-  /* Nothing but these events and fields can go out. A nickname, a room code or other free text does not pass the checks. */
-  const oneOf = a => v => a.indexOf(v) >= 0, upTo = n => v => Number.isInteger(v) && v >= 0 && v <= n;
+  /* Nothing but these events and fields can go out. A nickname, a room name or other free text does not pass the checks. */
+  const oneOf = a => v => a.indexOf(v) >= 0, upTo = n => v => Number.isInteger(v) && v >= 0 && v <= n, yesNo = v => typeof v === 'boolean', trail = v => SkiGame.world.routes.some(r => r.id === v), made = k => v => SkiGear[k].some(q => q.name === v);
+  const level = oneOf(['easy', 'sport']), control = oneOf(['camera', 'touch', 'keyboard']), seconds = upTo(36000), percent = upTo(100);
   const EVENTS = {
-    game_start: { mode: oneOf(['one_player', 'two_players', 'network']), control: oneOf(['camera', 'touch', 'keyboard']) },
-    run_finish: { trail: v => SkiGame.world.routes.some(r => r.id === v), level: oneOf(['easy', 'sport']), points: upTo(1000), squats: upTo(2000), seconds: upTo(1200) },
-    room_open: {}, room_join: {}
+    loaded: { seconds, quality: oneOf(['low', 'high']) },
+    screen: { name: oneOf(['start', 'players', 'level', 'net', 'room', 'ready', 'gear', 'trail', 'result', 'board']) },
+    camera: { ok: yesNo, reason: oneOf(['not_allowed', 'not_found', 'in_use', 'other']) },
+    body_check: { seconds, skipped: yesNo },
+    gear: { helmet: made('HELMETS'), jacket: made('JACKETS'), ski: made('SKIS') },
+    trail_view: { trail },
+    game_start: { mode: oneOf(['one_player', 'two_players', 'network']), control, trail, level, players: upTo(5) },
+    run_abort: { reason: oneOf(['left', 'time_up']), trail, level, seconds, percent },
+    run_finish: { trail, level, points: upTo(1000), squats: upTo(2000), seconds: upTo(1200), jumps: upTo(2000), gates: upTo(500), gates_total: upTo(500), top_speed: upTo(200), control, fps: upTo(500), leaderboard: oneOf(['ok', 'level', 'camera', 'finish', 'squats']) },
+    leaderboard_open: { trail }, leaderboard_submit: { trail, ok: yesNo }, leaderboard_remove: {},
+    room_open: { room: oneOf(['open', 'private']), players: upTo(5) }, room_join: { room: oneOf(['open', 'private']), players: upTo(5) }, room_failed: { reason: oneOf(['code', 'full', 'busy', 'empty', 'relay', 'other']) },
+    sound: { on: yesNo }
   };
+  /* Google only gets these */
+  const GOOGLE = { game_start: ['mode', 'control'], run_finish: ['trail', 'level', 'points', 'squats', 'seconds'], room_open: [], room_join: [] };
 
   /* Google's script lives in an empty, invisible frame. By default it reports address, clicks, forms and scrolling of its page on its own.
      In a normal page it would send the room code from an invitation link (#room=…) that way, as the target of the form. In the frame there is nothing to find:
@@ -37,25 +49,31 @@
     if (win) win['ga-disable-' + id] = true; if (frame) frame.remove(); frame = win = gtag = null;
     document.cookie.split(';').forEach(c => { const n = c.split('=')[0].trim(); if (/^ski_ga/.test(n)) document.cookie = n + '=; Max-Age=0; path=' + PATH; });
   }
-  /* The owner's Crypto Manager only gets what it can show: visits, playing time, runs and results. Its code is loaded after the yes. */
-  let tracker = null; const N = window.SkiNostr;
+  /* The owner's Crypto Manager gets all events above. Its code is loaded after the yes; what happens in the meantime waits here. */
+  let tracker = null, early = []; const N = window.SkiNostr;
   function deposit(on) {
-    if (!N) return;
+    if (!N) return; if (!on) early = [];
     if (!on && !tracker) { try { ['player', 'ref', 'outbox'].forEach(k => localStorage.removeItem('cm:' + N.app + ':' + k)); } catch (e) { } return; }
-    N.load().then(M => { tracker = tracker || M.createTracker({ app: N.app, adminKey: N.adminKey }); tracker.consent(said === true); }).catch(e => console.warn(e));
+    N.load().then(M => {
+      tracker = tracker || M.createTracker({ app: N.app, adminKey: N.adminKey }); tracker.consent(said === true); if (said !== true) return;
+      const q = early, st = window.SkiGame && SkiGame.state; early = []; if (q.length) q.forEach(e => hand(e[0], e[1])); else if (EVENTS.screen.name(st)) hand('screen', { name: st });      // the yes came on a screen that was already open
+    }).catch(e => console.warn(e));
+  }
+  function hand(name, o) {
+    if (!tracker) { if (early.length < 40) early.push([name, o]); return; }
+    tracker.track(name, o); if (name === 'run_finish' && o.leaderboard === 'ok') tracker.score({ board: o.trail, points: o.points, seconds: o.seconds });      // only runs that count
   }
   window.SkiStats = { send(name, data) {
-    try { const E = EVENTS[name], o = {}; if (!E) return; for (const k in E) { if (!E[k](data[k])) return; o[k] = data[k]; }
-      if (tracker && name === 'game_start') tracker.track('game_start');
-      if (tracker && name === 'run_finish') tracker.score({ board: o.level, points: o.points, seconds: o.seconds });
-      if (!gtag) return;
-      if (o.seconds) o.engagement_time_msec = o.seconds * 1000;      // Google cannot measure this itself in the frame
-      gtag('event', name, o); } catch (e) { console.warn(e); }
+    try { const E = EVENTS[name], o = {}; if (!E) return; for (const k in E) if (data[k] !== undefined && E[k](data[k])) o[k] = data[k];
+      if (N && said === true) hand(name, o);
+      const F = GOOGLE[name]; if (!gtag || !F || F.some(k => o[k] === undefined)) return;
+      const g = {}; F.forEach(k => { g[k] = o[k]; }); if (g.seconds) g.engagement_time_msec = g.seconds * 1000;      // Google cannot measure this itself in the frame
+      gtag('event', name, g); } catch (e) { console.warn(e); }
   } };
 
   /* The question on the start screen. said: true, false or null = not answered yet.
-     Version 1 of the question only named Google. Its yes still holds for Google, but the question has to be asked again for the rest. */
-  const V = 2;
+     Version 1 of the question only named Google, version 2 fewer details for the owner. A yes to them still holds for Google, but the question has to be asked again for the rest. */
+  const V = 3;
   const $ = i => document.getElementById(i), read = () => { let v = null; try { v = JSON.parse(localStorage.getItem(KEY)); } catch (e) { } google = !!v && v.ok === true; said = !v || typeof v.ok !== 'boolean' || (v.ok && v.v !== V) ? null : v.ok; };
   let said = null, google = false; read();
   /* open: someone wants to change the answer, or a small screen only had room for the button */

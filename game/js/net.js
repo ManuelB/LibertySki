@@ -4,9 +4,11 @@
 (function () {
   'use strict';
   const COLORS = ['#ff5a2c', '#1f5fff', '#1f9d4d', '#a63fd1', '#d99a00'];
-  const WHY = { code: 'This room does not exist. Check the code.', full: 'The room is full, it holds five.', busy: 'Too many rooms are open right now.',
-    empty: 'Nobody is in this room. Check the code and the clock of your device. A room only exists while someone is in it.', relay: 'The public relays cannot be reached. Check your internet connection.' };
+  const WHY = { code: 'This room does not exist. Check the name.', full: 'This room is full, it holds five. Enter another room name.', busy: 'Too many rooms are open right now.',
+    empty: 'Nobody is in this room. Check the name and the clock of your device. A room only exists while someone is in it.', relay: 'The public relays cannot be reached. Check your internet connection.' };
   const cleanName = s => String(s || '').replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 16);
+  /* Room names: letters and digits, upper and lower case are the same */
+  const cleanRoom = s => String(s || '').normalize('NFC').toUpperCase().replace(/[^\p{L}\p{N}]/gu, '').slice(0, 12);
 
   /* on: { change(), msg(peer, m), pos(peer, a), open(peer), leave(peer), lost(text) } */
   /* direct: no server of our own, find each other through public relays */
@@ -19,20 +21,20 @@
   Object.defineProperty(P, 'isHost', { get() { return this.id > 0 && this.id === this.host; } });
   P.list = function () { return Array.from(this.peers.values()).sort((a, b) => a.slot - b.slot); };
 
-  /* Open a room (without a code) or join one. Resolves as soon as the server has let us in. */
-  P.enter = function (code, name) {
+  /* Open a new room (without a code) or enter one. make: open it if nobody is there. invited: somebody probably is, so wait longer. Resolves as soon as the server has let us in. */
+  P.enter = function (code, name, make, invited) {
     this.name = cleanName(name) || 'Guest'; this.want = code; const self = this;
     return new Promise((ok, no) => {
       let ws; try { ws = self.direct ? new window.SkiP2P.Mesh() : new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/net'); } catch (e) { return no(e); }
-      self.ws = ws; let done = false; const fail = t => { if (!done) { done = true; self.ws = null; ws.close(); no(new Error(t)); } };
-      ws.onopen = () => ws.send(JSON.stringify({ t: code ? 'join' : 'open', code, name: self.name, key: self.key }));
+      self.ws = ws; let done = false; const fail = (t, why) => { if (!done) { done = true; self.ws = null; ws.close(); no(Object.assign(new Error(t), { why })); } };
+      ws.onopen = () => ws.send(JSON.stringify({ t: !code ? 'open' : make ? 'enter' : 'join', invited: !!invited, code, name: self.name, key: self.key }));
       ws.onmessage = e => {
         let m; try { m = JSON.parse(e.data); } catch (x) { return; }
-        if (m.t === 'error') return fail(WHY[m.why] || 'That did not work.');
+        if (m.t === 'error') return fail(WHY[m.why] || 'That did not work.', m.why);
         if (m.t === 'joined') { done = true; self.tries = 0; self.code = m.code; self.id = m.id; self.slot = m.slot; self.name = m.name; self.host = m.host; m.peers.forEach(p => self.add(p, true)); clearInterval(self.beat); self.beat = setInterval(() => self.raw({ t: 'ping' }), 15000); ok(); self.on.change(); return; }
         self.signal(m);
       };
-      ws.onclose = () => { if (!done) return fail('The server cannot be reached.'); if (self.ws === ws) self.dropped(); };
+      ws.onclose = () => { if (!done) return fail('The server cannot be reached.', 'relay'); if (self.ws === ws) self.dropped(); };
     });
   };
   /* The signalling connection is gone: quietly knock again a few times, the game keeps running meanwhile */
@@ -108,5 +110,5 @@
   /* Who is talking right now? */
   P.levels = function () { this.peers.forEach(p => { let l = 0; if (p.pc && p.mic) p.pc.getReceivers().forEach(r => { if (r.track && r.track.kind === 'audio' && r.getSynchronizationSources) r.getSynchronizationSources().forEach(q => { l = Math.max(l, q.audioLevel || 0); }); }); p.talk = Math.max(l > 0.02 ? 1 : 0, p.talk - 0.12); }); };
 
-  window.SkiNetz = { Room, COLORS, cleanName };
+  window.SkiNetz = { Room, COLORS, cleanName, cleanRoom };
 })();

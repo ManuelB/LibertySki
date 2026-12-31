@@ -119,7 +119,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.path = '/camera.html'
         super().do_GET()
 
-    def do_POST(self):                          # weekly family leaderboard, stored as a file next to this script
+    def do_POST(self):                          # monthly family leaderboard for each trail, stored as a file next to this script
         size = int(self.headers.get('Content-Length') or 0)
         if self.path != '/board' or not 0 < size < 6000 or self.headers.get('Origin', '').split('://')[-1] != self.headers.get('Host'):
             return self.send_error(403)
@@ -130,11 +130,12 @@ class Handler(SimpleHTTPRequestHandler):
         except (ValueError, KeyError, TypeError):
             return self.send_error(400)
         with lock:
-            all_ = [x for x in load_board() if (x['w'], x['n']) != (e['w'], e['n']) or x['p'] > e['p']]
-            if not any((x['w'], x['n']) == (e['w'], e['n']) for x in all_):
+            same = lambda x: all(x.get(k) == e[k] for k in 'wrn')       # month, trail and name
+            all_ = [x for x in load_board() if not same(x) or x['p'] > e['p']]
+            if not any(same(x) for x in all_):
                 all_.append(e)
             with open(BOARD, 'w', encoding='utf-8') as f:
-                json.dump(all_[-500:], f, ensure_ascii=False)
+                json.dump(all_[-2000:], f, ensure_ascii=False)
         self.reply({'ok': True})
 
     def reply(self, obj):
@@ -209,7 +210,7 @@ class Handler(SimpleHTTPRequestHandler):
                     kind = m['t']
                 except (ValueError, KeyError, TypeError):
                     continue
-                if kind in ('open', 'join') and not me:
+                if kind in ('open', 'join', 'enter') and not me:
                     code, me, why = self.enter(sock, m, far)
                     if why:
                         self.tell(sock, {'t': 'error', 'why': why})
@@ -231,14 +232,15 @@ class Handler(SimpleHTTPRequestHandler):
 
     def enter(self, sock, m, far):
         name = re.sub(r'[^\w .-]', '', str(m.get('name') or '')).strip()[:16] or 'Guest'
-        key, code, now = str(m.get('key') or '')[:40], str(m.get('code') or '').upper()[:12], time.time()
+        key, code, now = str(m.get('key') or '')[:40], re.sub(r'[\W_]', '', str(m.get('code') or '').upper())[:12], time.time()
         with lock:
             for c in [c for c, r in rooms.items() if not r['who'] and now - r['idle'] > KEEP]:
                 del rooms[c]
-            if m['t'] == 'open':
+            if m['t'] == 'open' or m['t'] == 'enter' and len(code) > 2 and code not in rooms:     # enter: a room with a chosen name opens by itself
                 if len(rooms) >= MAX_ROOMS:
                     return None, None, 'busy'
-                code = ''.join(secrets.choice(ALPHABET) for _ in range(6))
+                if m['t'] == 'open':
+                    code = ''.join(secrets.choice(ALPHABET) for _ in range(6))
                 rooms[code] = {'who': {}, 'host': 0, 'idle': now, 'ids': {}, 'slots': {}}
             r = rooms.get(code)
             if not r:

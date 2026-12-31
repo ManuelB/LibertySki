@@ -45,18 +45,18 @@
 
   P.send = function (s) {
     const m = JSON.parse(s);
-    if (m.t === 'open' || m.t === 'join') this.start(m).catch(e => { console.warn(e); this.emit({ t: 'error', why: 'relay' }); });
+    if (m.t === 'open' || m.t === 'join' || m.t === 'enter') this.start(m).catch(e => { console.warn(e); this.emit({ t: 'error', why: 'relay' }); });
     else if (m.t === 'sig') this.route(m.to, m.d);
     else if (m.t === 'bye') this.all({ t: 'bye' });
   };
   P.start = async function (m) {
     this.name = text(m.name, 16) || 'Guest'; this.key = text(m.key, 40); this.code = m.t === 'open' ? newCode() : text(m.code, 12).toUpperCase();
-    this.mine = m.t === 'join' && past && past.code === this.code && past.key === this.key ? past : null;
+    this.make = m.t === 'enter'; this.mine = m.t === 'join' && past && past.code === this.code && past.key === this.key ? past : null;
     const s = await line(this.code); if (this.readyState !== 1) { if (!s.mesh) end(); return; } this.line = s; s.mesh = this; s.links.forEach(at => this.greet(at));
     const until = Date.now() + 10000; while (!s.up() && !s.links.size) { if (this.readyState !== 1) return; if (Date.now() > until) return this.emit({ t: 'error', why: 'relay' }); await new Promise(q => setTimeout(q, 100)); }
     if (m.t === 'open') return this.found();
-    // Nobody answers: after a dropout we keep the room open ourselves, otherwise it does not exist
-    if (!this.me) this.timer = setTimeout(() => { if (this.me) return; if (this.mine) this.found(); else this.emit({ t: 'error', why: 'empty' }); }, this.mine ? 9000 : 15000);
+    // Nobody answers: after a dropout, or in a room with a chosen name, we open it ourselves. Otherwise it does not exist
+    if (!this.me) this.timer = setTimeout(() => { if (this.me) return; if (this.mine || this.make) this.found(); else this.emit({ t: 'error', why: 'empty' }); }, this.mine ? 9000 : this.make && !m.invited ? 6000 : 15000);
   };
   /* We are the first one in the room and become host */
   P.found = function () { if (this.mine) { this.ids = this.mine.ids; this.slots = this.mine.slots; } const id = this.ids[this.key] || this.next(); this.me = { id, slot: this.seat(this.key), name: this.name, key: this.key }; this.ids[this.key] = id; this.slots[this.key] = this.me.slot; this.host = id; this.joined(); this.line.links.forEach(at => this.greet(at)); };
@@ -64,7 +64,7 @@
   P.next = function () { return Math.max(0, ...Object.values(this.ids)) + 1; };
   P.seat = function (key) { const used = Array.from(this.who.values()).map(p => p.slot).concat(this.me ? this.me.slot : []); if (whole(this.slots[key], 0, MAX - 1) && used.indexOf(this.slots[key]) < 0) return this.slots[key]; for (let i = 0; i < MAX; i++) if (used.indexOf(i) < 0) return i; return 0; };
 
-  P.greet = function (at, re) { if (!this.me) this.tell(at, { t: 'hi', name: this.name, key: this.key, dice: this.dice, was: this.mine ? this.mine.id : 0, re: !!re }); else if (this.leads) this.tell(at, { t: 'host', n: this.who.size, id: this.me.id, dice: this.dice }); };
+  P.greet = function (at, re) { if (!this.me) this.tell(at, { t: 'hi', name: this.name, key: this.key, dice: this.dice, was: this.mine ? this.mine.id : 0, make: !!this.make, re: !!re }); else if (this.leads) this.tell(at, { t: 'host', n: this.who.size, id: this.me.id, dice: this.dice }); };
   /* Someone is gone. The host tells the others. If it was the host, whoever has been here longest takes over. */
   P.left = function (at, bye) {
     const p = this.who.get(at); if (!p || !this.me) return;
@@ -79,7 +79,8 @@
   /* Messages from other browsers are untrusted: check them, and take room changes only from the host */
   P.hear = function (at, m) {
     const p = this.who.get(at), boss = !!p && p.id === this.host;
-    if (m.t === 'hi') { if (this.leads) this.admit(at, m); else if (!this.me && this.mine && whole(m.was, 1, 1e6)) { if (this.mine.id < m.was) this.found(); else if (!m.re) this.greet(at, true); } }      // everyone dropped out at once: the lowest number opens the room again
+    if (m.t === 'hi') { if (this.leads) this.admit(at, m); else if (!this.me && this.mine && whole(m.was, 1, 1e6)) { if (this.mine.id < m.was) this.found(); else if (!m.re) this.greet(at, true); }      // everyone dropped out at once: the lowest number opens the room again
+      else if (!this.me && this.make && m.make && m.dice > this.dice) { clearTimeout(this.timer); this.timer = setTimeout(() => { if (!this.me) this.found(); }, 2000); } }      // two arrive at once: one opens the room, but gives a host who is already there time to answer
     else if (m.t === 'in') { if (!this.me) this.enter(at, m); }
     else if (m.t === 'no') { if (!this.me) this.emit({ t: 'error', why: 'full' }); }
     else if (m.t === 'host') { if (!this.me) return this.greet(at); if (this.leads && !p) { const a = [m.n, -m.id, m.dice], b = [this.who.size, -this.me.id, this.dice], i = [0, 1, 2].find(k => a[k] !== b[k]); if (i !== undefined && a[i] > b[i]) this.lose(); } }      // two halves of a room meet again: the bigger one stays

@@ -65,7 +65,7 @@
   Player.prototype.skis = function () { const r = this.rack; while (r.children.length) r.remove(r.children[0]); [-0.09, 0.09].forEach(x => { const m = SkiGear.ski(this.mir.M); m.rotation.x = Math.PI / 2; m.position.set(x, 1.0, 0); r.add(m); }); r.traverse(o => { o.castShadow = !low; }); };
 
   const act = () => G.players.slice(0, G.n);
-  const stat = (name, data) => { if (window.SkiStats) SkiStats.send(name, data); };      // analytics.js may be off, missing or blocked
+  const stat = (name, data) => { if (window.SkiStats) SkiStats.send(name, data || {}); }, lvl = () => G.sport ? 'sport' : 'easy', control = () => camOn() ? 'camera' : tch() ? 'touch' : 'keyboard';      // analytics.js may be off, missing or blocked
 
   /* ---------- Dressing room ---------- */
   function buildHut() {
@@ -176,7 +176,10 @@
   const inNet = () => !!(room && room.joined), guest = () => inNet() && !room.isHost, dressed = () => ['trail', 'count', 'run', 'result'].indexOf(G.state) >= 0;
   const colOf = p => p.peer ? p.peer.color : inNet() ? NZ.COLORS[room.slot] : COL[p.i], racing = () => ghosts.filter(g => racers.indexOf(g.peer.id) >= 0), names = a => a.map(g => g.peer.name).join(', ');
   /* Without start.py, for example on GitHub Pages, the browsers find each other on their own (p2p.js) */
-  let asked = false; const served = () => !!(info && info.net), direct = () => asked && !served() && !!window.SkiP2P && SkiP2P.able(), online = () => served() || direct(), codeLen = () => direct() ? SkiP2P.LENGTH : 6;
+  let asked = false; const served = () => !!(info && info.net), direct = () => asked && !served() && !!window.SkiP2P && SkiP2P.able(), online = () => served() || direct();
+  /* Everyone starts with the same room, so friends meet without sending codes around. That also means anyone can come in:
+     on the website, camera and microphone stay off there until someone switches them on. */
+  const ROOM = 'SkiFun', OPEN = NZ.cleanRoom(ROOM), nice = c => c === OPEN ? ROOM : c, typed = () => NZ.cleanRoom($('ncode').value), madeUp = c => c.length === (direct() ? SkiP2P.LENGTH : 6) && /^[A-HJKMNP-Z2-9]+$/.test(c); let invited = '';
   const boss = () => { const p = room.peers.get(room.host); return p ? p.name : 'Someone'; }, r2 = v => Math.round(v * 100) / 100, note = t => { $('nnote').textContent = t; $('nwait').textContent = t; };
   const lane = id => { const i = racers.indexOf(id), n = racers.length; return n < 2 || i < 0 ? 0 : (i - (n - 1) / 2) * 1.7; };
 
@@ -246,14 +249,16 @@
     return a && v ? '' : no === 'NotAllowedError' ? 'Camera or microphone was not allowed.' : (a ? 'No camera found, play with the keyboard.' : v ? 'No microphone found, the others cannot hear you.' : 'No camera and no microphone found.');
   }
   async function enter(code) {
-    if (busy || inNet()) return; const name = NZ.cleanName($('nname').value); if (!name) { note('What is your name? A nickname is enough.'); $('nname').focus(); return; } if (code !== null && (!/^[A-Z2-9]+$/.test(code) || code.length !== codeLen())) { note('The code has ' + (codeLen() === 6 ? 'six' : 'eight') + ' characters.'); $('ncode').focus(); return; }
-    busy = true; snd.init(); $('nopen').disabled = $('njoin').disabled = true; store.set('ski-net-name', name); G.n = 1; shared = 'net'; race = 0; racers = []; room = newRoom(); note('Allow camera and microphone …');
-    try { const t = await media(); if (room.direct) note(code ? 'Looking for the room …' : 'Opening the room …'); await room.enter(code, name); stat(code ? 'room_join' : 'room_open'); const l = store.get('ski-look', -1); G.players[0].wear(l >= 0 && l < SkiGear.LOOK.length ? l : room.slot); document.body.style.setProperty('--me', NZ.COLORS[room.slot]); tellMe(); go('net', true); note(t); }
-    catch (e) { console.warn(e); quit(); go('net'); note(e.message); }
+    if (busy || inNet()) return; const name = NZ.cleanName($('nname').value); if (!name) { note('What is your name? A nickname is enough.'); $('nname').focus(); return; } if (code !== null && code.length < 3) { note('A room name has 3 to 12 letters or digits.'); $('ncode').focus(); return; }
+    const make = code !== null && !(code === invited && madeUp(code)), open = code === OPEN && direct();      // an invitation leads to a room that exists, every other name opens one if needed
+    busy = true; snd.init(); $('nopen').disabled = $('njoin').disabled = true; store.set('ski-net-name', name); G.n = 1; shared = 'net'; race = 0; racers = []; room = newRoom(); if (open) room.micOn = room.camOn = false; note('Allow camera and microphone …');
+    try { const t = await media(); if (room.direct) note(code ? 'Looking for the room …' : 'Opening the room …'); await room.enter(code, name, make, code === invited); stat(room.isHost ? 'room_open' : 'room_join', { room: open ? 'open' : 'private', players: room.peers.size + 1 }); const l = store.get('ski-look', -1); G.players[0].wear(l >= 0 && l < SkiGear.LOOK.length ? l : room.slot); document.body.style.setProperty('--me', NZ.COLORS[room.slot]); tellMe(); go('net', true); note(t || (open ? 'Anyone can enter this room, so your camera and microphone are off. "Unmute" and "Show cam" switch them on.' : '')); }
+    catch (e) { console.warn(e); stat('room_failed', { reason: e.why || 'other' }); quit(); go('net'); note(e.message); }
     busy = false; $('nopen').disabled = $('njoin').disabled = false;
   }
   function quit() { const r = room; room = null; if (r) r.leave(); ghosts.slice().forEach(g => g.parts().forEach(o => world.scene.remove(o))); ghosts = []; racers = []; if (netCam && tracker) { tracker.stop(); tracker = null; } netCam = false; G.players[0].wear(0); document.body.style.removeProperty('--me'); tiles(); }
-  const link2 = () => ((info && info.https) || location.origin) + (served() ? '/' : location.pathname) + '#room=' + room.code;
+  const link2 = () => ((info && info.https) || location.origin) + (served() ? '/' : location.pathname) + '#room=' + encodeURIComponent(nice(room.code));
+  const roomIn = hash => { try { return NZ.cleanRoom(decodeURIComponent((/^#room=(.{3,80})$/.exec(hash) || ['', ''])[1])); } catch (e) { return ''; } };
 
   /* ---------- Tiles with video, name and distance ---------- */
   const cards = new Map();
@@ -274,11 +279,11 @@
 
   /* ---------- Room display ---------- */
   function netUi() {
-    const on = inNet(); $('nin').hidden = on; $('nroom').hidden = !on; if (!on) { const no = asked && !online(); $('ncode').maxLength = codeLen(); $('nrelay').hidden = !direct(); $('nserver').hidden = !no; $('nform').hidden = $('nrow').hidden = $('nnote').hidden = no; const h = !hasCam() && info && info.https; $('nhttps').hidden = !h; if (h) { $('nhttps').querySelector('a').href = info.https + '/' + location.hash; $('nhttps').querySelector('a').textContent = info.https; } return; }
-    $('nc').textContent = room.code; $('nlink').textContent = link2(); const n = room.peers.size + 1, me = G.players[0];
+    const on = inNet(); $('nin').hidden = on; $('nroom').hidden = !on; if (!on) { const no = asked && !online(), c = typed(); $('nwho').textContent = c === OPEN && direct() ? ROOM + ' is open to everyone who plays this game. Your camera and microphone stay off there until you switch them on. To be among yourselves, enter your own room name or open a private room.' : 'Whoever knows the room can come in, see and hear you. Choose a name that strangers cannot guess.'; $('nwho').hidden = no; $('nrelay').hidden = !direct(); $('nserver').hidden = !no; $('nform').hidden = $('nrow').hidden = $('nnote').hidden = no; const h = !hasCam() && info && info.https; $('nhttps').hidden = !h; if (h) { $('nhttps').querySelector('a').href = info.https + '/' + location.hash; $('nhttps').querySelector('a').textContent = info.https; } return; }
+    $('nc').textContent = nice(room.code); $('nlink').textContent = link2(); const n = room.peers.size + 1, me = G.players[0];
     $('nlooks').innerHTML = SkiGear.LOOK.map((l, k) => '<button type="button" data-k="' + k + '" aria-label="Character ' + (k + 1) + '" class="' + (k === me.kid ? 'on' : '') + '" style="background:linear-gradient(135deg,' + l.dark + ' 15%,' + l.mid + ' 45%,' + l.light + ' 90%)"></button>').join('');
     [0, 1].forEach(i => { $('nl' + i).classList.toggle('sel', (G.sport ? 1 : 0) === i); $('nl' + i).disabled = !room.isHost; }); $('ngo').hidden = !room.isHost; $('ngo').textContent = n > 1 ? 'Everyone to the dressing room' : 'Go to the dressing room';
-    $('ncount').textContent = n + ' of 5 in the room. ' + (room.isHost ? 'You are the host.' : shared === 'count' ? 'A race is on, you will join the next one.' : boss() + ' is the host and will start soon.');
+    $('ncount').textContent = n + ' of 5 in the room. ' + (room.isHost ? (n < 2 ? 'Nobody else is here yet. ' : '') + 'You are the host.' : shared === 'count' ? 'A race is on, you will join the next one.' : boss() + ' is the host and will start soon.');
   }
   /* Ranking across all devices. It fills up while the last ones are still coming in. */
   function ranking() {
@@ -288,8 +293,7 @@
   }
   function bindNet() {
     const say2 = t => { $('ncopy').textContent = t; setTimeout(() => { $('ncopy').textContent = 'Copy link'; }, 1800); };
-    $('snet').onclick = () => { snd.init(); go('net'); }; $('nopen').onclick = () => enter(null); $('njoin').onclick = () => enter($('ncode').value.trim().toUpperCase()); $('nform').onsubmit = e => { e.preventDefault(); enter($('ncode').value.trim() ? $('ncode').value.trim().toUpperCase() : null); };
-    $('ncode').oninput = () => { const c = !!$('ncode').value.trim(); $('njoin').classList.toggle('main', c); $('nopen').classList.toggle('main', !c); };
+    $('snet').onclick = () => { snd.init(); go('net'); }; $('nopen').onclick = () => enter(null); $('njoin').onclick = () => enter(typed()); $('nform').onsubmit = e => { e.preventDefault(); enter(typed()); }; $('ncode').oninput = netUi; $('ncode').value = ROOM;
     $('ncopy').onclick = () => { const no = () => say2('Please copy by hand'); if (navigator.clipboard) navigator.clipboard.writeText(link2()).then(() => say2('Copied'), no); else no(); }; $('ngo').onclick = () => go('gear'); $('nleave').onclick = back; [0, 1].forEach(i => { $('nl' + i).onclick = () => { if (guest()) return; G.sport = i; store.set('ski-sport', i); setAll(); ui(); }; });
     $('nlooks').onclick = e => { const b = e.target.closest('button'); if (!b) return; const k = +b.getAttribute('data-k'); store.set('ski-look', k); G.players[0].wear(k); tellMe(); ui(); };
     $('mic').onclick = () => { room.micOn = !room.micOn; room.apply(); }; $('camb').onclick = () => { room.camOn = !room.camOn; room.apply(); };
@@ -305,27 +309,32 @@
     if (inNet() && !told && OWN.indexOf(G.state + '>' + st) < 0) { if (!room.isHost) return; callAll(st); }
     if (inNet() && G.state === 'net' && (st === 'gear' || st === 'trail')) st = camOn() ? 'ready' : 'gear';
     if (st === 'net' && (G.state === 'start' || G.state === 'players')) netFrom = G.state;
+    if (G.state === 'run' && st !== 'result') { const p = G.players[0]; stat('run_abort', { reason: 'left', trail: G.route.id, level: lvl(), seconds: Math.round(G.runT), percent: Math.round(p.s / G.route.len * 100) }); }
+    if (G.state === 'ready' && st === 'gear') stat('body_check', { seconds: Math.round(G.t - G.readyAt), skipped: G.readyT <= 1.5 });
     if (boardOff) { boardOff(); boardOff = null; }
     G.state = st; document.body.setAttribute('data-state', st); document.body.setAttribute('data-n', G.n); act().forEach(p => { p.input.locked = false; p.input.take(); p.input.backHold = 0; p.input.backArmed = false; });
     if (st === 'players') G.focus = 0; if (st === 'level') G.focus = G.sport ? 1 : 0;
-    if (st === 'ready') { G.readyT = 0; }
+    if (st === 'ready') { G.readyT = 0; G.readyAt = G.t; }
     if (st === 'gear') { act().forEach(p => { p.step = 0; p.cheer = 0; }); G.gearT = 0; }
     if (st === 'trail') { world.ribbon(world.routes[G.trail]); world.plant(null); while (world.run.children.length) world.run.remove(world.run.children[0]); world.scene.fog.density = 0.0004; showSkiers(false); } else if (world) { if (!one(st) && st !== 'ready') world.ribbon(null); }
     if (st === 'net') { world.ribbon(null); world.plant(null); while (world.run.children.length) world.run.remove(world.run.children[0]); showSkiers(false); }
     if (one(st) || st === 'ready' || st === 'board') world.scene.fog.density = 0.0004;
     if (st === 'count') { G.route = world.setup(world.routes[G.trail], !!G.sport); world.scene.fog.density = 0.0022; showSkiers(true); act().forEach(p => { p.reset(); p.input.recalibrate(); stepRun(p, 0.016); say(p, ''); }); G.cnt = 3.99; G.endT = 0; miniBase(); }
-    if (st === 'run') { act().forEach(p => { p.input.locked = true; }); G.runT = 0; }
-    if (st === 'count') { ghosts.forEach(g => g.start()); showSkiers(true); stat('game_start', { mode: inNet() ? 'network' : G.n > 1 ? 'two_players' : 'one_player', control: camOn() ? 'camera' : tch() ? 'touch' : 'keyboard' }); }
+    if (st === 'run') { act().forEach(p => { p.input.locked = true; }); G.runT = 0; G.frames = 0; }
+    if (st === 'count') { ghosts.forEach(g => g.start()); showSkiers(true); stat('game_start', { mode: inNet() ? 'network' : G.n > 1 ? 'two_players' : 'one_player', control: control(), trail: G.route.id, level: lvl(), players: inNet() ? racers.length : G.n }); }
+    if (st !== 'count' && st !== 'run') stat('screen', { name: st === 'net' && inNet() ? 'room' : st }); if (st === 'trail') viewed();
     if (st === 'result') result(); if (st === 'board') board(); if (inNet()) { tellMe(); tiles(); }
     if (tracker && tracker.on) tracker.setPlayers(one(st) ? 1 : G.n).catch(err); if (link && (TV || !room)) link.send({ t: 'mode', players: one(st) ? 1 : G.n }); ui(); snd.wind(0);
-    const f = st === 'net' ? $(inNet() ? 'ngo' : 'nopen') : document.querySelector('.scr.' + st + ' .main'); if (f && f.focus) try { f.focus({ preventScroll: true }); } catch (e) { }
+    const f = st === 'net' ? $(inNet() ? 'ngo' : $('nname').value || tch() || TV ? 'njoin' : 'nname') : document.querySelector('.scr.' + st + ' .main'); if (f && f.focus) try { f.focus({ preventScroll: true }); } catch (e) { }
   }
   function showSkiers(on) { G.players.forEach((p, i) => { [p.sk.group, p.shadow, p.track, p.spray].forEach(o => { world.scene.remove(o); if (on && i < G.n) world.scene.add(o); }); }); ghosts.forEach(g => g.parts().forEach(o => { world.scene.remove(o); if (on && racers.indexOf(g.peer.id) >= 0) world.scene.add(o); })); }
   function camOn() { return !!(tracker && tracker.on) || G.remote > G.t - 2; }
-  function pick(k) { if (guest()) return; G.trail = k; world.ribbon(world.routes[k]); setAll(); ui(); }
+  function pick(k) { if (guest()) return; G.trail = k; if (G.state === 'board') { board(); return ui(); } world.ribbon(world.routes[k]); setAll(); ui(); viewed(); }
+  let viewT = 0; function viewed() { clearTimeout(viewT); viewT = setTimeout(() => { if (G.state === 'trail') stat('trail_view', { trail: world.routes[G.trail].id }); }, 1500); }      // only trails someone stops at
 
-  function nav(i, e) {
-    const p = G.players[i], st = G.state;
+  /* body: a gesture in front of the camera, not a key */
+  function nav(i, e, body) {
+    const p = G.players[i], st = G.state; if (st === 'result' && body && offering()) return;
     if (e === 'back') { if (st === 'gear' && i < G.n && p.step > 0) { p.step--; p.cheer = 0; G.gearT = 0; snd.back(); ui(); } return; }      // dressing room: skis, jacket, helmet in reverse
     if (e === 'jump') { if (st === 'run' && i < G.n) jump(p); return; }
     if (e === 'push') { if (st === 'run' && i < G.n) push(p); return; }
@@ -335,11 +344,11 @@
     else if (st === 'net') { if (!d && inNet()) go('gear'); }
     else if (st === 'players') { if (d) { G.focus = Math.max(0, Math.min(2, G.focus + d)); ui(); } else choose(G.focus + 1); }
     else if (st === 'level') { if (d) { G.focus = d > 0 ? 1 : 0; ui(); } else level(G.focus); }
-    else if (st === 'board') { if (!d) go('trail'); }
+    else if (st === 'board') { if (d) pick((G.trail + d + world.routes.length) % world.routes.length); else go('trail'); }
     else if (st === 'ready') { if (!d) go('gear'); }
     else if (st === 'gear') {
       if (i >= G.n) return; if (p.step > 2) { if (d < 0) { p.step = 2; } else if (!d && act().every(q => q.step > 2)) return go('trail'); return ui(); }
-      const C = CATS[p.step]; if (d) { p.gear[C[0]] = (p.gear[C[0]] + d + C[2].length) % C[2].length; p.mir.setGear(p.gear); p.sk.setGear(p.gear); } else { p.step++; p.cheer = G.t + 0.92; store.set('ski-gear-' + i, p.gear); G.gearT = 0; } ui();
+      const C = CATS[p.step]; if (d) { p.gear[C[0]] = (p.gear[C[0]] + d + C[2].length) % C[2].length; p.mir.setGear(p.gear); p.sk.setGear(p.gear); } else { p.step++; p.cheer = G.t + 0.92; store.set('ski-gear-' + i, p.gear); G.gearT = 0; if (p.step > 2) stat('gear', CATS.reduce((o, c) => { o[c[0]] = c[2][p.gear[c[0]]].name; return o; }, {})); } ui();
     }
     else if (st === 'trail') { if (d) pick((G.trail + d + world.routes.length) % world.routes.length); else if (!inNet() || mayStart()) go('count'); }
     else if (st === 'result') { if (G.t < G.resT) return; if (e === 'left') go('gear'); else if (!d) go('trail'); }
@@ -352,46 +361,51 @@
   function choose(n) { if (n === 3) return go('net'); G.n = n; go('level'); }
   function level(k) { G.sport = k; store.set('ski-sport', k); go(camOn() ? 'ready' : 'gear'); }
 
+  const dots = () => world.routes.map((q, k) => '<button type="button" data-k="' + k + '" aria-label="' + q.name.replace(/"/g, '') + '" class="' + (k === G.trail ? 'on' : '') + '">' + SYM(q.diff) + '</button>').join('');
   function ui() {
-    const st = G.state; if (st === 'net') netUi();
+    const st = G.state; if (st === 'net') netUi(); if (st === 'board') $('bdots').innerHTML = dots();
     if (st === 'level') [0, 1].forEach(i => $('lv' + i).classList.toggle('sel', G.focus === i));
     if (st === 'players') [0, 1, 2].forEach(i => $('np' + (i + 1)).classList.toggle('sel', G.focus === i));
     if (st === 'gear') act().forEach(p => { const e = $('g' + p.i), done = p.step > 2, C = CATS[Math.min(p.step, 2)], it = C[2][p.gear[C[0]]], zur = !p.step ? '' : camOn() ? ', squat goes back' : tch() ? '' : p.i && !TV ? ', S goes back' : ', arrow down goes back'; e.classList.toggle('done', done); e.querySelector('.steps').innerHTML = CATS.map((c, k) => '<i class="' + (k < p.step ? 'ok' : k === p.step ? 'on' : '') + '">' + c[1] + '</i>').join(''); e.querySelector('.nm').textContent = done ? 'Ready!' : it.name; e.querySelector('.dots').innerHTML = done ? '' : C[2].map((q, k) => '<b style="background:' + q.c + '" class="' + (k === p.gear[C[0]] ? 'on' : '') + '"></b>').join(''); e.querySelector('.hint').textContent = done ? (act().every(q => q.step > 2) ? 'Off to the trail in a moment' : 'Waiting for the other player') + zur : (camOn() ? 'Lean to browse, arms up to take' : tch() ? 'Tap the arrows to browse' : TV ? 'Arrows browse, OK takes' : (p.i ? 'A and D browse, E takes' : 'Arrows browse, Enter takes')) + zur; });
-    if (st === 'trail') { const r = world.routes[G.trail]; $('tname').textContent = r.name; $('tsym').innerHTML = SYM(r.diff); $('tdiff').textContent = r.D.name; $('tlen').textContent = r.len.toLocaleString('en-US') + ' m'; $('tdrop').textContent = (r.top - r.bottom) + ' m'; $('tweek').hidden = r.id !== WK.route; $('trule').textContent = G.sport ? 'Ski through the gates on the blue line. Deep squats and pole pushes make you fast, just standing makes you slow.' : 'Ski through the gates and stay on the blue line. Gates, line and speed add up to 1000 points.'; $('tdots').innerHTML = world.routes.map((q, k) => '<button type="button" data-k="' + k + '" aria-label="' + q.name.replace(/"/g, '') + '" class="' + (k === G.trail ? 'on' : '') + '">' + SYM(q.diff) + '</button>').join(''); $('thint').textContent = camOn() ? 'Lean to switch, arms up to go' : tch() ? 'Tap a symbol to switch the trail' : TV ? 'Arrows to switch, OK to go' : 'Arrow keys to switch, Enter to go'; if (guest()) $('thint').textContent = boss() + ' picks the trail. It starts soon.'; else if (inNet() && ghosts.some(g => !g.ready)) $('thint').textContent += '. Still in the dressing room: ' + names(ghosts.filter(g => !g.ready)); }
+    if (st === 'trail') { const r = world.routes[G.trail]; $('tname').textContent = r.name; $('tsym').innerHTML = SYM(r.diff); $('tdiff').textContent = r.D.name; $('tlen').textContent = r.len.toLocaleString('en-US') + ' m'; $('tdrop').textContent = (r.top - r.bottom) + ' m'; $('trule').textContent = G.sport ? 'Ski through the gates on the blue line. Deep squats and pole pushes make you fast, just standing makes you slow.' : 'Ski through the gates and stay on the blue line. Gates, line and speed add up to 1000 points.'; $('tdots').innerHTML = dots(); $('thint').textContent = camOn() ? 'Lean to switch, arms up to go' : tch() ? 'Tap a symbol to switch the trail' : TV ? 'Arrows to switch, OK to go' : 'Arrow keys to switch, Enter to go'; if (guest()) $('thint').textContent = boss() + ' picks the trail. It starts soon.'; else if (inNet() && ghosts.some(g => !g.ready)) $('thint').textContent += '. Still in the dressing room: ' + names(ghosts.filter(g => !g.ready)); }
     if (st === 'start') { const r = G.remote > G.t - 2; $('sgo').hidden = !(camOn()); $('scam').hidden = camOn() || !hasCam(); $('snet').hidden = !online(); $('snote').textContent = r ? 'The laptop camera is connected.' : link ? 'Open the camera on the laptop: http://localhost:' + (location.port || 80) + '/camera' : hasCam() ? 'The camera image stays on this device.' : 'No camera available here. Play with keyboard or touch.'; }
   }
   const tch = () => document.body.classList.contains('touch') || !TV && window.matchMedia('(pointer: coarse)').matches;
   const hasCam = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
   function err(e) { console.error(e); const n = e && e.name; $('snote').textContent = n === 'NotAllowedError' ? 'The camera was not allowed. Allow it in the browser and tap again. It does not work inside the Claude app, use a browser there.' : n === 'NotFoundError' ? 'No camera was found.' : 'The camera could not start: ' + (e && e.message || e); }
-  async function startCam() { snd.init(); const b = $('scam'); b.disabled = true; try { tracker = new S.Tracker('lib/pose/'); tracker.onpose = a => feed(a); await tracker.start(t => { $('snote').textContent = t + ' …'; }); go('players'); } catch (e) { if (tracker) tracker.stop(); tracker = null; err(e); } b.disabled = false; }
+  async function startCam() { snd.init(); const b = $('scam'); b.disabled = true; try { tracker = new S.Tracker('lib/pose/'); tracker.onpose = a => feed(a); await tracker.start(t => { $('snote').textContent = t + ' …'; }); stat('camera', { ok: true }); go('players'); } catch (e) { if (tracker) tracker.stop(); tracker = null; err(e); stat('camera', { ok: false, reason: e && { NotAllowedError: 'not_allowed', NotFoundError: 'not_found', NotReadableError: 'in_use' }[e.name] || 'other' }); } b.disabled = false; }
   function feed(a) { const now = performance.now() / 1000, solo = one(G.state); G.pose = a; a.forEach((q, i) => { if (q && i < 2 && (!solo || i === 0)) G.players[i].input.feed(q.l, q.w, q.a, now); }); }
 
   function result() {
     G.resT = G.t + 1.6; const R = G.route, ps = act(), m = (R.top - R.bottom) * G.n, tot = store.get('ski-hm', 0) + m; store.set('ski-hm', tot); $('rtrail').textContent = R.name;
-    const NICK = SkiBoard.kind === 'public' ? 'Pseudonym' : 'Nickname', sc = ps.map(score), key = 'ski-best-' + R.id, best = store.get(key, 0), top = Math.max.apply(0, sc.map(q => q.sum)); let win = -1, ti;
+    const NICK = SkiBoard.kind === 'public' ? 'Pseudonym' : 'Nickname', sc = ps.map(score), fps = Math.round(G.frames / Math.max(1, G.runT)), key = 'ski-best-' + R.id, best = store.get(key, 0), top = Math.max.apply(0, sc.map(q => q.sum)); let win = -1, ti;
     if (G.n > 1) { const d = sc[0].sum - sc[1].sum; win = Math.abs(d) < 5 ? -1 : d > 0 ? 0 : 1; ti = win < 0 ? 'It\'s a tie!' : 'Player ' + (win + 1) + ' wins!'; } else ti = top > best && best > 0 ? 'New record!' : top + ' points';
-    ps.forEach((p, i) => { if (p.done) stat('run_finish', { trail: R.id, level: G.sport ? 'sport' : 'easy', points: sc[i].sum, squats: p.reps, seconds: Math.round(p.time) }); });
+    ps.forEach((p, i) => { if (p.done) stat('run_finish', { trail: R.id, level: lvl(), points: sc[i].sum, squats: p.reps, seconds: Math.round(p.time), jumps: p.hops, gates: sc[i].got, gates_total: R.ev.length, top_speed: Math.round(p.vmax * 3.6), control: control(), fps, leaderboard: bars(p) || 'ok' }); else stat('run_abort', { reason: 'time_up', trail: R.id, level: lvl(), seconds: Math.round(G.runT), percent: Math.round(p.s / R.len * 100) }); });
     if (top > best) store.set(key, top); $('rteam').textContent = ti; $('rteam').style.color = win === 0 ? '#c9370f' : win === 1 ? COL[1] : '#1a8242';
     $('rtot').textContent = (best ? 'Best run on this trail so far: ' + best + ' points. ' : '') + 'Together: ' + m + ' m of descent, ' + tot.toLocaleString('en-US') + ' m in total for your Stronghold.';
     $('rcards').innerHTML = ps.map((p, i) => { const q = sc[i], st = q.sum >= 700 ? 3 : q.sum >= 420 ? 2 : 1, bar = (n, v, mx, t) => '<div class="bar"><span>' + n + '</span><u><s style="width:' + clamp(v / mx * 100, 2, 100) + '%"></s></u><b>' + v + '</b><em>' + t + '</em></div>';
       return '<article style="--c:' + COL[p.i] + '"' + (win === i ? ' class="win"' : '') + '><h3>' + (G.n > 1 ? 'Player ' + (i + 1) : 'Your run') + '<span>' + q.sum + '</span></h3><p class="stars">' + [1, 2, 3].map(k => '<svg viewBox="0 0 24 24" class="' + (k <= st ? 'on' : '') + '"><path d="M12 1.8l3.1 6.600 7.100.900-5.200 5 1.300 7.200L12 18l-6.300 3.500L7 14.300 1.800 9.300l7.100-.900z"/></svg>').join('') + '</p>'
         + bar('Gates', q.gates, 420, q.got + ' of ' + R.ev.length + ' gates and obstacles') + bar('Line', q.line, 180, Math.round(q.kL * 100) + ' % on the blue line') + bar('Speed', q.speed, 400, p.done ? fmt(p.time) + ' min, top speed ' + Math.round(p.vmax * 3.6) + ' km/h' : 'did not finish')
         + '<p class="vm">' + p.reps + (p.reps === 1 ? ' squat, ' : ' squats, ') + Math.round(p.squat) + ' s in a tuck, ' + p.hops + (p.hops === 1 ? ' jump' : ' jumps') + '</p>' + (why(p) ? '' : '<form data-p="' + i + '"><input id="nick' + i + '" maxlength="16" autocomplete="off" placeholder="' + NICK + '" aria-label="' + NICK + '"><button type="submit">Add to leaderboard</button></form>') + '</article>'; }).join(''); snd.ding(520, 5);
-    $('rwhy').textContent = why(ps[0]) && ps.every(why) ? 'Leaderboard: ' + why(ps[0]) : SkiBoard.kind === 'public' ? 'The leaderboard is public: everyone on the internet can see name and result. Use a pseudonym, not your real name.' : 'Everyone who can open the game sees name and result. Use a nickname.';
-    document.querySelectorAll('#rcards form').forEach(f => { const i = +f.getAttribute('data-p'), p = ps[i], inp = f.querySelector('input'), b = f.querySelector('button'); inp.value = store.get('ski-nick-' + i, ''); f.onsubmit = async ev => { ev.preventDefault(); const n = inp.value.trim(); if (!n) { inp.focus(); return; } b.disabled = true; b.textContent = 'Saving'; try { store.set('ski-nick-' + i, n); await SkiBoard.save({ w: WK.key, r: R.id, n, p: sc[i].sum, t: p.time, g: sc[i].got + '/' + R.ev.length, h: p.reps, j: p.hops, tr: p.tr, at: new Date().toISOString() }); b.textContent = 'Saved'; } catch (e) { console.error(e); b.disabled = false; b.textContent = 'Try again'; $('rwhy').textContent = 'That did not work: ' + e.message; } }; });
+    G.offer = ps.filter(p => !why(p)).length; G.offerT = G.t + HOLD; $('rwhy').textContent = why(ps[0]) && ps.every(why) ? 'This run does not count for the leaderboard. ' + why(ps[0]) : SkiBoard.kind === 'public' ? 'The leaderboard is public: everyone on the internet can see name and result. Use a pseudonym, not your real name.' : 'Everyone who can open the game sees name and result. Use a nickname.';
+    document.querySelectorAll('#rcards form').forEach(f => { const i = +f.getAttribute('data-p'), p = ps[i], inp = f.querySelector('input'), b = f.querySelector('button'); inp.value = store.get('ski-nick-' + i, ''); inp.onfocus = inp.oninput = () => { G.offerT = G.t + HOLD; resultHint(); }; f.onsubmit = async ev => { ev.preventDefault(); const n = inp.value.trim(); if (!n) { inp.focus(); return; } b.disabled = true; b.textContent = 'Saving'; try { store.set('ski-nick-' + i, n); await SkiBoard.save({ w: SkiBoard.month(), r: R.id, n, p: sc[i].sum, t: p.time, g: sc[i].got + '/' + R.ev.length, h: p.reps, j: p.hops, tr: p.tr, at: new Date().toISOString() }); b.textContent = 'Saved'; G.offer--; G.resT = G.t + 1.6; resultHint(); stat('leaderboard_submit', { trail: R.id, ok: true }); } catch (e) { console.error(e); stat('leaderboard_submit', { trail: R.id, ok: false }); b.disabled = false; b.textContent = 'Try again'; $('rwhy').textContent = 'That did not work: ' + e.message; } }; });
     if (inNet()) { sendFin(); $('rtot').textContent = ''; ranking(); } else $('rnet').textContent = '';
-    $('rhint').textContent = guest() ? boss() + ' will pick the next trail soon.' : camOn() ? 'Arms up: next trail. Lean left: dressing room.' : tch() ? '' : 'Enter: next trail. Arrow left: dressing room.';
+    resultHint();
   }
-  /* Leaderboard runs: trail of the week, Sport level, with camera, real minimum effort. Returns the reason if a run does not qualify. */
-  const WK = SkiBoard.week(), minReps = R => Math.round(R.len / 60);
-  function why(p) { const R = G.route, w = world.routes.filter(r => r.id === WK.route)[0]; return R.id !== w.id ? 'Only the trail of the week counts, this week ' + w.name + '.' : !G.sport ? 'Only the Sport level counts.' : p.camT < p.time * 0.85 ? 'Only runs with a camera count.' : !p.done ? 'The run has to reach the finish.' : p.reps < minReps(R) ? 'It takes at least ' + minReps(R) + ' deep squats, you did ' + p.reps + '.' : ''; }
-  let boardOff = null;
+  /* Whoever walks to the keyboard to enter a name leans and lifts their arms on the way. Until the name is in, or nobody has typed for a while, gestures must not leave the page. */
+  const HOLD = 45, offering = () => G.offer > 0 && G.t < G.offerT;
+  function resultHint() { $('rhint').textContent = camOn() && offering() ? 'Enter a ' + (SkiBoard.kind === 'public' ? 'pseudonym' : 'nickname') + ' for the leaderboard now. Arms up and leaning work again in ' + Math.ceil(G.offerT - G.t) + ' seconds.' : guest() ? boss() + ' will pick the next trail soon.' : camOn() ? 'Arms up: next trail. Lean left: dressing room.' : tch() ? '' : 'Enter: next trail. Arrow left: dressing room.'; }
+  /* Every trail has its own leaderboard for each month. Runs count on Sport level, with camera and a real minimum effort. bars returns what a run is missing, why says it in words. */
+  const minReps = R => Math.round(R.len / 60), bars = p => !G.sport ? 'level' : p.camT < p.time * 0.85 ? 'camera' : !p.done ? 'finish' : p.reps < minReps(G.route) ? 'squats' : '';
+  const why = p => ({ '': '', level: 'Choose the Sport level, Easy is for practice.', camera: 'Play with the camera, keyboard and touch are for practice.', finish: 'It has to reach the finish.', squats: 'It takes at least ' + minReps(G.route) + ' deep squats, you did ' + p.reps + '.' })[bars(p)];
+  let boardOff = null, boardNr = 0;
   async function board() {
-    const w = world.routes.filter(r => r.id === WK.route)[0], L = $('blist'); $('bweek').textContent = 'Week ' + WK.nr + ': ' + w.name; $('brule').textContent = 'Sport level, with camera, at least ' + minReps(w) + ' deep squats. The best run of the week counts. Trial operation, no prize money.'; L.textContent = 'Loading …';
-    const show = a => { L.textContent = ''; if (!a.length) { L.textContent = 'No entries yet. Grab first place!'; return; } a.slice(0, 20).forEach((e, i) => { const r = document.createElement('div'); r.className = 'br' + (i < 3 ? ' t' : ''); [i + 1, e.n, e.p + ' points', fmt(e.t) + ' min', e.h + ' squats'].forEach(t => { const s = document.createElement('span'); s.textContent = t; r.appendChild(s); }); L.appendChild(r); }); }, fail = () => { L.textContent = SkiBoard.kind ? 'The leaderboard cannot be reached right now.' : 'No leaderboard is connected here. Run the game with start.py.'; };
-    const pub = SkiBoard.kind === 'public'; $('bpub').hidden = !pub; $('bdel').hidden = true;
-    if (pub) { boardOff = SkiBoard.watch(WK.key, (a, mine) => { show(a); $('bdel').hidden = !mine; }, fail); return; }
-    try { show(await SkiBoard.load(WK.key)); } catch (e) { fail(); }
+    if (boardOff) { boardOff(); boardOff = null; }
+    const nr = ++boardNr, now = () => nr === boardNr && G.state === 'board', w = SkiBoard.month(), R = world.routes[G.trail], L = $('blist'), pub = SkiBoard.kind === 'public'; stat('leaderboard_open', { trail: R.id });
+    $('bweek').textContent = R.name + ', ' + new Date(w + '-15T12:00:00Z').toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }); $('brule').textContent = 'Sport level, with camera, at least ' + minReps(R) + ' deep squats. Your best run of the month counts. Trial operation, no prize money.'; L.textContent = 'Loading …'; $('bpub').hidden = !pub; $('bdel').hidden = true;
+    const show = a => { L.textContent = ''; if (!a.length) { L.textContent = 'No entries on this trail yet. Grab first place!'; return; } a.slice(0, 20).forEach((e, i) => { const r = document.createElement('div'); r.className = 'br' + (i < 3 ? ' t' : ''); [i + 1, e.n, e.p + ' points', fmt(e.t) + ' min', e.h + ' squats'].forEach(t => { const s = document.createElement('span'); s.textContent = t; r.appendChild(s); }); L.appendChild(r); }); }, fail = () => { if (now()) L.textContent = SkiBoard.kind ? 'The leaderboard cannot be reached right now.' : 'No leaderboard is connected here. Run the game with start.py.'; };
+    if (pub) { boardOff = SkiBoard.watch(w, R.id, (a, mine) => { show(a); $('bdel').hidden = !mine; }, fail); return; }
+    try { const a = await SkiBoard.load(w, R.id); if (now()) show(a); } catch (e) { fail(); }
   }
   const fmt = t => Math.floor(t / 60) + ':' + ('0' + Math.floor(t % 60)).slice(-2);
 
@@ -413,33 +427,34 @@
   /* ---------- Main loop ---------- */
   let last = 0; function frame(ts) {
     requestAnimationFrame(frame); const now = ts / 1000, dt = clamp(now - last, 0.001, 0.05); quality(now - last); last = now; G.t += dt; const pn = performance.now() / 1000;
-    G.players.forEach((p, i) => { p.input.tick(pn); p.input.take().forEach(e => { if (i < G.n || G.state === 'players' || G.state === 'start') nav(i, e); }); });
+    G.players.forEach((p, i) => { p.input.tick(pn); p.input.take().forEach(e => { if (i < G.n || G.state === 'players' || G.state === 'start') nav(i, e, true); }); });
     const st = G.state; snd.music(st); if (inNet()) netTick();
     if (st === 'count' || st === 'run') {
       const o = Math.ceil(G.cnt); if (st === 'count') { G.cnt -= dt; const c = Math.ceil(G.cnt) - 1; if (o !== Math.ceil(G.cnt) && c >= 0) snd.ding(c ? 390 : 780); $('cnt').textContent = c > 0 ? c : 'Go!'; act().forEach(p => stepRun(p, dt)); racing().forEach(g => stepGhost(g, dt)); if (G.cnt <= 0.45) go('run'); }
-      else { G.runT += dt; for (let k = 0; k < 2; k++) act().forEach(p => stepRun(p, dt / 2)); racing().forEach(g => stepGhost(g, dt)); act().forEach(p => { if (p.wait && p.hopT > p.wait - 0.5 && G.t < p.wait) { p.jumps++; p.wait = 0; say(p, 'Huge jump!', 'big'); snd.ding(590, 4); } }); G.route.ev.forEach(e => { if (e.bar) e.bar.rotation.x = e.wob ? Math.sin((G.t - e.wob) * 14) * Math.exp(-(G.t - e.wob) * 2.5) * 0.9 : 0; }); { const on = act().filter(p => !p.air); snd.wind(Math.max.apply(0, act().map(p => p.v)), Math.max.apply(0, on.map(p => Math.abs(p.st)).concat(0)), on.length > 0); }
+      else { G.runT += dt; G.frames++; for (let k = 0; k < 2; k++) act().forEach(p => stepRun(p, dt / 2)); racing().forEach(g => stepGhost(g, dt)); act().forEach(p => { if (p.wait && p.hopT > p.wait - 0.5 && G.t < p.wait) { p.jumps++; p.wait = 0; say(p, 'Huge jump!', 'big'); snd.ding(590, 4); } }); G.route.ev.forEach(e => { if (e.bar) e.bar.rotation.x = e.wob ? Math.sin((G.t - e.wob) * 14) * Math.exp(-(G.t - e.wob) * 2.5) * 0.9 : 0; }); { const on = act().filter(p => !p.air); snd.wind(Math.max.apply(0, act().map(p => p.v)), Math.max.apply(0, on.map(p => Math.abs(p.st)).concat(0)), on.length > 0); }
         if (act().concat(racing()).every(p => p.done) || G.endT && G.t > G.endT) { G.outT = G.outT || G.t + 2.2; if (G.t > G.outT) { G.outT = 0; go('result'); } } }
       if (G.state === 'result') { drawOver(dt); } else { act().forEach((p, i) => chase(p, i, dt)); hud(); }
     } else if (st === 'gear') { drawHut(dt); if (act().every(p => p.step > 2)) { if (!act().some(p => p.input.backHold > 0)) G.gearT += dt; if (G.gearT > 1.8) go('trail'); } }
-    else { drawOver(dt); if (st === 'ready') { const ok = act().map(p => p.input.visible && p.input.full && Math.abs(p.input.steer) < 0.4); G.readyT = ok.every(Boolean) ? G.readyT + dt : Math.max(0, G.readyT - dt * 2); $('rdy').textContent = act().map((p, i) => (G.n > 1 ? 'Player ' + (i + 1) + ': ' : '') + (!p.input.visible ? 'not visible' : !p.input.full ? 'feet missing, step back' : 'clearly visible')).join('  ·  '); $('rdyb').style.width = clamp(G.readyT / 1.5, 0, 1) * 100 + '%'; if (G.readyT > 1.5) go('gear'); } if (st === 'start' && G.t % 1 < dt) ui(); }
+    else { drawOver(dt); if (st === 'ready') { const ok = act().map(p => p.input.visible && p.input.full && Math.abs(p.input.steer) < 0.4); G.readyT = ok.every(Boolean) ? G.readyT + dt : Math.max(0, G.readyT - dt * 2); $('rdy').textContent = act().map((p, i) => (G.n > 1 ? 'Player ' + (i + 1) + ': ' : '') + (!p.input.visible ? 'not visible' : !p.input.full ? 'feet missing, step back' : 'clearly visible')).join('  ·  '); $('rdyb').style.width = clamp(G.readyT / 1.5, 0, 1) * 100 + '%'; if (G.readyT > 1.5) go('gear'); } if (st === 'start' && G.t % 1 < dt) ui(); if (st === 'result' && G.offer > 0 && G.t % 1 < dt) resultHint(); }
     if ((ts / 33 | 0) % 2 === 0 && st !== 'gear') world.tick(G.t); pips(); if (link && G.t % 1 < dt && (TV || !room)) link.send({ t: 'mode', players: one(st) ? 1 : G.n });
   }
 
   /* ---------- Input ---------- */
+  function sound() { snd.mute = !snd.mute; $('mute').textContent = snd.mute ? 'Sound on' : 'Sound off'; stat('sound', { on: !snd.mute }); }
   function bind() {
     bindNet();
     const form = () => G.state === 'start' || G.state === 'net', spots = () => [].slice.call(document.querySelectorAll('.scr.' + G.state + ' button, .scr.' + G.state + ' input, .av button')).filter(b => b.offsetParent && !b.disabled);      // start and room screens also work with a TV remote
     const K = { ArrowLeft: [0, 'l', 'left'], ArrowRight: [0, 'r', 'right'], ArrowDown: [0, 'd'], ArrowUp: [0, 'j', 'jump'], a: [1, 'l', 'left'], d: [1, 'r', 'right'], s: [1, 'd'], w: [1, 'j', 'jump'], e: [1, 'o', 'ok'] };
     const held = {}, free = k => { if (held[k]) held[k][0].kb[held[k][1]] = 0; delete held[k]; };      // remembers which player a key was pressed for
-    addEventListener('keydown', e => { if (e.target && e.target.tagName === 'INPUT' && (G.state !== 'net' || e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return; snd.init(); const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (e.keyCode === 10009 || k === 'Escape' || k === 'Backspace') { e.preventDefault(); return back(); } if (k === 'm') { snd.mute = !snd.mute; $('mute').textContent = snd.mute ? 'Sound on' : 'Sound off'; return; }
+    addEventListener('keydown', e => { if (e.target && e.target.tagName === 'INPUT' && (G.state !== 'net' || e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return; snd.init(); const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (e.keyCode === 10009 || k === 'Escape' || k === 'Backspace') { e.preventDefault(); return back(); } if (k === 'm') { sound(); return; }
       if (k === 'Enter' || k === ' ') { e.preventDefault(); if (form()) { const b = document.activeElement; if (b && b.click && b.closest && b.closest('.scr')) return b.click(); return G.state === 'net' ? nav(0, 'ok') : go('players'); } if (G.state === 'run') return jump(G.players[0]); const g0 = G.state === 'gear' && G.n > 1 && G.players[0].step > 2 ? 1 : 0; return nav(g0, 'ok'); }
       const m = K[k]; if (!m) return; e.preventDefault(); if (form()) { const b = spots(), i = b.indexOf(document.activeElement); if (b.length && k.length > 1) b[(i + (k === 'ArrowLeft' || k === 'ArrowUp' ? b.length - 1 : 1)) % b.length].focus(); return; }
       let i = m[0]; if (G.state === 'gear' && i === 0 && G.n > 1 && G.players[0].step > 2 && (m[1] !== 'd' || TV && G.players[1].step > 0)) i = 1; if (G.n === 1) i = 0; const p = G.players[i]; if (m[1] in p.kb) { free(k); held[k] = [p, m[1]]; p.kb[m[1]] = 1; } if (m[1] === 'd' && !e.repeat) nav(i, 'back'); if (m[2] && !(e.repeat && m[2] !== 'left' && m[2] !== 'right')) nav(i, m[2]); });
     addEventListener('keyup', e => free(e.key.length === 1 ? e.key.toLowerCase() : e.key));
     addEventListener('blur', () => G.players.forEach(p => { p.kb = { l: 0, r: 0, d: 0 }; }));
-    $('scam').onclick = startCam; $('sgo').onclick = () => { snd.init(); go('players'); }; $('skey').onclick = () => { snd.init(); go('players'); }; $('np1').onclick = () => choose(1); $('np2').onclick = () => choose(2); $('np3').onclick = () => { snd.init(); choose(3); }; $('lv0').onclick = () => level(0); $('lv1').onclick = () => level(1); $('tboard').onclick = $('rboardb').onclick = () => go('board'); $('bback').onclick = () => go('trail'); $('bdel').onclick = () => SkiBoard.forget().then(() => { $('bdel').hidden = true; }); $('rdyskip').onclick = () => go('gear');
-    document.querySelectorAll('[data-nav]').forEach(b => { b.onclick = () => { const a = b.getAttribute('data-nav').split(' '); nav(+a[0], a[1]); }; }); $('tdots').onclick = e => { const b = e.target.closest('button'); if (b) pick(+b.getAttribute('data-k')); };
-    $('ragain').onclick = () => { G.resT = 0; go('trail'); }; $('rgear').onclick = () => go('gear'); $('back').onclick = () => { if (guest() && G.state !== 'net') { quit(); go('start'); } else back(); }; $('mute').onclick = () => { snd.mute = !snd.mute; $('mute').textContent = snd.mute ? 'Sound on' : 'Sound off'; };
+    $('scam').onclick = startCam; $('sgo').onclick = () => { snd.init(); go('players'); }; $('skey').onclick = () => { snd.init(); go('players'); }; $('np1').onclick = () => choose(1); $('np2').onclick = () => choose(2); $('np3').onclick = () => { snd.init(); choose(3); }; $('lv0').onclick = () => level(0); $('lv1').onclick = () => level(1); $('tboard').onclick = $('rboardb').onclick = () => go('board'); $('bback').onclick = () => go('trail'); $('bdel').onclick = () => SkiBoard.forget().then(() => { $('bdel').hidden = true; stat('leaderboard_remove'); }); $('rdyskip').onclick = () => go('gear');
+    document.querySelectorAll('[data-nav]').forEach(b => { b.onclick = () => { const a = b.getAttribute('data-nav').split(' '); nav(+a[0], a[1]); }; }); $('tdots').onclick = $('bdots').onclick = e => { const b = e.target.closest('button'); if (b) pick(+b.getAttribute('data-k')); };
+    $('ragain').onclick = () => { G.resT = 0; go('trail'); }; $('rgear').onclick = () => go('gear'); $('back').onclick = () => { if (guest() && G.state !== 'net') { quit(); go('start'); } else back(); }; $('mute').onclick = sound;
     document.querySelectorAll('[data-pad]').forEach(b => { const k = b.getAttribute('data-pad'), set = v => e => { e.preventDefault(); const p = G.players[0]; if (k === 'j') { if (v) nav(0, 'jump'); } else p.kb[k] = v; }; b.addEventListener('touchstart', set(1), { passive: false }); ['touchend', 'touchcancel'].forEach(t => b.addEventListener(t, set(0), { passive: false })); b.addEventListener('mousedown', set(1)); b.addEventListener('mouseup', set(0)); b.addEventListener('mouseleave', set(0)); }); addEventListener('touchstart', () => { document.body.classList.add('touch'); snd.init(); }, { passive: true }); addEventListener('contextmenu', e => { if (document.body.classList.contains('touch')) e.preventDefault(); }); addEventListener('resize', resize);
   }
 
@@ -449,8 +464,8 @@
       bar('Loading trail data'); const r = await fetch('data/liberty.json'); if (!r.ok) throw new Error('Trail data missing'); const data = await r.json(); if (document.fonts && document.fonts.load) await Promise.all([document.fonts.load('700 20px "Barlow Condensed"'), document.fonts.load('500 20px Barlow')]).catch(() => { });
       bar('The characters are getting dressed'); await Promise.all([SkiGear.load(), SkiWorld.load()]); bar('Building the mountain'); await new Promise(q => setTimeout(q, 30));
       ren = new T.WebGLRenderer({ canvas: $('c'), antialias: !low, powerPreference: 'high-performance' }); ren.setScissorTest(true); if (!ren.capabilities.isWebGL2) low = true; low = low || Math.min(innerWidth, innerHeight) < 500; ren.shadowMap.enabled = !low; ren.shadowMap.type = T.PCFSoftShadowMap; pr = TV ? Math.min(1, 1280 / innerWidth) : Math.min(devicePixelRatio || 1, low ? 1.25 : 1.5);
-      world = G.world = new SkiWorld.World(data, low); over = new T.PerspectiveCamera(48, 1, 2, 9000); G.players = [new Player(0), new Player(1)]; hut = buildHut(); resize(); bind(); world.plant(null); G.trail = Math.max(0, world.routes.findIndex(r => r.id === 'dipsy')); go('start'); requestAnimationFrame(frame);
-      fetch('info').then(q => q.ok ? q.json() : null).then(j => { SkiBoard.init(!!(j && j.skiServer)); info = j; asked = true; const c = /^#room=([a-z2-9]{6,8})$/i.exec(location.hash); if (online() && c && G.state === 'start') { $('ncode').value = c[1].toUpperCase(); $('ncode').oninput(); go('net'); $('nname').focus(); } ui(); if (!j || !j.skiServer || j.home === false) return; link = new S.Link(m => { if (room && !TV) return; if (m.t === 'pose' && Array.isArray(m.p)) { G.remote = G.t; feed(m.p.slice(0, 2).map(S.unpack)); } if (m.t === 'key' && (m.i === 0 || m.i === 1) && ['left', 'right', 'ok', 'jump'].indexOf(m.k) >= 0) { if (G.state === 'start' && m.k === 'ok') go('players'); else nav(m.i, m.k); } }, () => ui()); ui(); }).catch(() => { asked = true; SkiBoard.init(false); ui(); });
+      world = G.world = new SkiWorld.World(data, low); over = new T.PerspectiveCamera(48, 1, 2, 9000); G.players = [new Player(0), new Player(1)]; hut = buildHut(); resize(); bind(); world.plant(null); G.trail = Math.max(0, world.routes.findIndex(r => r.id === 'dipsy')); go('start'); stat('loaded', { seconds: Math.round(performance.now() / 1000), quality: low ? 'low' : 'high' }); requestAnimationFrame(frame);
+      fetch('info').then(q => q.ok ? q.json() : null).then(j => { SkiBoard.init(!!(j && j.skiServer)); info = j; asked = true; const c = roomIn(location.hash); if (online() && c.length > 2 && G.state === 'start') { invited = c; $('ncode').value = nice(c); go('net'); $('nname').focus(); } ui(); if (!j || !j.skiServer || j.home === false) return; link = new S.Link(m => { if (room && !TV) return; if (m.t === 'pose' && Array.isArray(m.p)) { G.remote = G.t; feed(m.p.slice(0, 2).map(S.unpack)); } if (m.t === 'key' && (m.i === 0 || m.i === 1) && ['left', 'right', 'ok', 'jump'].indexOf(m.k) >= 0) { if (G.state === 'start' && m.k === 'ok') go('players'); else nav(m.i, m.k); } }, () => ui()); ui(); }).catch(() => { asked = true; SkiBoard.init(false); ui(); });
     } catch (e) { console.error(e); bar('The game could not start: ' + e.message); }
   }
   boot();

@@ -98,7 +98,11 @@ If the TV cannot connect, a firewall is usually blocking port 8080. On Ubuntu, r
 
 ## Leaderboard
 
-On the [website](https://manuelb.github.io/LibertySki/), every trail has its own public leaderboard, and a new one starts every month. Runs count on Sport level, with the camera, from start to finish and with a minimum number of squats that depends on the length of the trail. If a run does not count, the result page says why. After a run that counts, enter a name and choose "Add to leaderboard". **Everyone on the internet can see it: use a pseudonym, not your real name.** "Remove my entries" on the leaderboard takes back everything that was added from your browser. There is no server behind it. Results travel through public [Nostr](https://nostr.com) relays and can be forged; the game only sorts out impossible ones.
+On the [website](https://manuelb.github.io/LibertySki/), every trail has its own public leaderboard, and a new one starts every month. **You do not have to do anything:** every run that reaches the finish gets there by itself, and your best one of the month stays. The list says which level it was and whether the camera was on. On Easy, the time for full points is more generous.
+
+You appear as "Player" and five characters, for example "Player 3f2a9". They come from a [key pair](https://github.com/ManuelB/crypto-manager/blob/main/docs/adr/0011-player-keys.md) that your browser makes for you. In a game for two, both players have their own. If you like, choose a pseudonym on the result page. **Everyone on the internet can see it, so do not use your real name.** "Take me off the leaderboard" takes back everything that was added from your browser, and later runs stay away until you choose "Put me back on the leaderboard".
+
+There is no server behind it. Results travel through public [Nostr](https://nostr.com) relays and can be forged; the game only sorts out impossible ones.
 
 On your home network, the leaderboards are stored in `leaderboard.json` next to `start.py`.
 
@@ -106,7 +110,7 @@ On your home network, the leaderboards are stored in `leaderboard.json` next to 
 
 **The game itself** has no accounts and no ads. Body detection runs in your browser, and the camera image stays on your device unless you join an online room. Nicknames, best results and settings are stored in your browser. The website is hosted by GitHub, which sees your IP address like any web host. What others can see in network mode is described under [Playing online together](#playing-online-together).
 
-**Statistics** exist only on the [website](https://manuelb.github.io/LibertySki/), never with `start.py` or in copies of this repository. They use Google Analytics and the maker's own [Crypto Manager](https://github.com/ManuelB/crypto-manager), set up in [`game/js/analytics.js`](game/js/analytics.js). **They are the condition for playing on the website:** the first thing you see there is a question to a grown-up, and the game only opens after "Agree and play". Before that, nothing is loaded from Google Analytics, nothing is sent to Crypto Manager and no cookie is set. If you do not want statistics, [run the game yourself](#two-ways-to-play). The answer is stored in the browser. "Statistics: on" on the start screen takes you back to it, and "Turn off" deletes the cookies and the IDs and closes the game.
+**Statistics** exist only on the [website](https://manuelb.github.io/LibertySki/), never with `start.py` or in copies of this repository. They use Google Analytics and the maker's own [Crypto Manager](https://github.com/ManuelB/crypto-manager), set up in [`game/js/analytics.js`](game/js/analytics.js). **They are the condition for playing on the website:** the first thing you see there is a question to a grown-up, and the game only opens after "Agree and play". Before that, nothing is loaded from Google Analytics, nothing is sent to Crypto Manager and no cookie is set. If you do not want statistics, [run the game yourself](#two-ways-to-play). The answer is stored in the browser. "Statistics: on" on the start screen takes you back to it, and "Turn off" takes your runs off the leaderboard, deletes the cookies, the IDs and the keys, and closes the game.
 
 After you have agreed, Google Analytics receives:
 
@@ -124,18 +128,18 @@ Crypto Manager receives:
 
 | When | What |
 |---|---|
-| always | a random ID for this browser, playing time, kind of device, operating system, browser, language, the website you came from (only its name), and the wallet address from an affiliate link if you used one |
+| always | an ID made from your public key, playing time, kind of device, operating system, browser, language, the website you came from (only its name), and the wallet address from an affiliate link if you used one |
 | before a run | the screens you see, how long loading and stepping back from the camera took, whether the camera worked, the gear you choose, trails you look at |
 | a run starts | trail, level, one player, two players or network mode with the number of players, and camera, touch or keyboard |
-| a run ends | points, seconds, squats, jumps, gates, top speed, frames per second, and what it lacks for the leaderboard. For an unfinished run, how far you got |
-| other buttons | sound, opening a leaderboard, adding or removing entries (not the name), entering a room (not its name) and why it failed |
+| a run ends | points, seconds, squats, jumps, gates, top speed, frames per second. For an unfinished run, how far you got |
+| other buttons | sound, opening a leaderboard, that you change your name (not the name itself), leaving or joining the leaderboard, entering a room (not its name) and why it failed |
 | the game has an error | kind of error and line of code |
 
-All of this is encrypted, and only the maker of the game can read it. It never receives nicknames, room names, camera images or body positions. When this list grew on 31 December 2026, the question was asked again; earlier answers only hold for Google Analytics.
+All of this is encrypted, and only the maker of the game can read it. Because statistics and leaderboard use the same key pair, the maker can see which leaderboard entry belongs to which visits; nobody else can. The statistics never contain names, room names, camera images or body positions. When the leaderboard became part of the question on 31 December 2026, it was asked again; earlier answers do not count any more.
 
-**The public leaderboard** is only loaded when you open it or add a run. An entry consists of the name you enter, trail, points, time, squats and jumps, and everyone can read it. "Remove my entries" asks the relays to delete them, but somebody may have made copies.
+**The public leaderboard** is loaded and filled as soon as somebody has agreed. An entry consists of your public key, a pseudonym if you have chosen one, trail, level, camera or not, points, time, squats and jumps, and everyone can read it. "Take me off the leaderboard" asks the relays to delete your entries, but somebody may have made copies. The secret key stays in your browser. If you delete the data of the browser, you are a new player.
 
-Crypto Manager and the leaderboard use four public relays: nos.lol, relay.primal.net, nostr.mom and offchain.pub. They see your IP address and delete the data after about 100 days. The maker of the game keeps the statistics longer.
+Crypto Manager and the leaderboard use four public relays at a time, out of seven: nos.lol, relay.primal.net, nostr.mom, offchain.pub, relay.snort.social, nostr.bitcoiner.social and purplerelay.com. If one refuses, the next one takes over. They see your IP address and delete the data after about 100 days. The maker of the game keeps the statistics longer.
 
 Google also processes its data in the U.S. The legal basis is your consent. Responsible for the website: Manuel Blechschmidt, contact through [GitHub issues](https://github.com/ManuelB/LibertySki/issues).
 

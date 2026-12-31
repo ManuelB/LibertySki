@@ -311,7 +311,6 @@
     if (st === 'net' && (G.state === 'start' || G.state === 'players')) netFrom = G.state;
     if (G.state === 'run' && st !== 'result') { const p = G.players[0]; stat('run_abort', { reason: 'left', trail: G.route.id, level: lvl(), seconds: Math.round(G.runT), percent: Math.round(p.s / G.route.len * 100) }); }
     if (G.state === 'ready' && st === 'gear') stat('body_check', { seconds: Math.round(G.t - G.readyAt), skipped: G.readyT <= 1.5 });
-    if (boardOff) { boardOff(); boardOff = null; }
     G.state = st; document.body.setAttribute('data-state', st); document.body.setAttribute('data-n', G.n); act().forEach(p => { p.input.locked = false; p.input.take(); p.input.backHold = 0; p.input.backArmed = false; });
     if (st === 'players') G.focus = 0; if (st === 'level') G.focus = G.sport ? 1 : 0;
     if (st === 'ready') { G.readyT = 0; G.readyAt = G.t; }
@@ -323,7 +322,7 @@
     if (st === 'run') { act().forEach(p => { p.input.locked = true; }); G.runT = 0; G.frames = 0; }
     if (st === 'count') { ghosts.forEach(g => g.start()); showSkiers(true); stat('game_start', { mode: inNet() ? 'network' : G.n > 1 ? 'two_players' : 'one_player', control: control(), trail: G.route.id, level: lvl(), players: inNet() ? racers.length : G.n }); }
     if (st !== 'count' && st !== 'run') stat('screen', { name: st === 'net' && inNet() ? 'room' : st }); if (st === 'trail') viewed();
-    if (st === 'result') result(); if (st === 'board') board(); if (inNet()) { tellMe(); tiles(); }
+    if (st === 'start' || st === 'trail' || st === 'board') SkiBoard.refresh(); if (st === 'result') result(); if (st === 'board') { nameForms(); board(); } if (inNet()) { tellMe(); tiles(); }
     if (tracker && tracker.on) tracker.setPlayers(one(st) ? 1 : G.n).catch(err); if (link && (TV || !room)) link.send({ t: 'mode', players: one(st) ? 1 : G.n }); ui(); snd.wind(0);
     const f = st === 'net' ? $(inNet() ? 'ngo' : $('nname').value || tch() || TV ? 'njoin' : 'nname') : document.querySelector('.scr.' + st + ' .main'); if (f && f.focus) try { f.focus({ preventScroll: true }); } catch (e) { }
   }
@@ -337,7 +336,7 @@
   if (location.hostname === 'manuelb.github.io' && !window.SkiStats) { document.body.classList.add('gate'); $('askyes').hidden = true; $('asknote').textContent = 'The question could not be loaded, probably because of a content blocker. Allow this page in the blocker and reload it. You can run the game yourself without statistics, see "Details".'; }
   /* body: a gesture in front of the camera, not a key */
   function nav(i, e, body) {
-    const p = G.players[i], st = G.state; if (gated() || st === 'result' && body && offering()) return;
+    const p = G.players[i], st = G.state; if (gated() || (st === 'result' || st === 'board') && body && offering()) return;
     if (e === 'back') { if (st === 'gear' && i < G.n && p.step > 0) { p.step--; p.cheer = 0; G.gearT = 0; snd.back(); ui(); } return; }      // dressing room: skis, jacket, helmet in reverse
     if (e === 'jump') { if (st === 'run' && i < G.n) jump(p); return; }
     if (e === 'push') { if (st === 'run' && i < G.n) push(p); return; }
@@ -354,7 +353,7 @@
       const C = CATS[p.step]; if (d) { p.gear[C[0]] = (p.gear[C[0]] + d + C[2].length) % C[2].length; p.mir.setGear(p.gear); p.sk.setGear(p.gear); } else { p.step++; p.cheer = G.t + 0.92; store.set('ski-gear-' + i, p.gear); G.gearT = 0; if (p.step > 2) stat('gear', CATS.reduce((o, c) => { o[c[0]] = c[2][p.gear[c[0]]].name; return o; }, {})); } ui();
     }
     else if (st === 'trail') { if (d) pick((G.trail + d + world.routes.length) % world.routes.length); else if (!inNet() || mayStart()) go('count'); }
-    else if (st === 'result') { if (G.t < G.resT) return; if (e === 'left') go('gear'); else if (!d) go('trail'); }
+    else if (st === 'result') { if (G.t < G.resT + (body ? 4 : 0)) return; if (e === 'left') go('gear'); else if (!d) go('trail'); }
   }
   function back() {
     if (G.state === 'net') { if (busy) return; quit(); return go(netFrom); }
@@ -366,7 +365,7 @@
 
   const dots = () => world.routes.map((q, k) => '<button type="button" data-k="' + k + '" aria-label="' + q.name.replace(/"/g, '') + '" class="' + (k === G.trail ? 'on' : '') + '">' + SYM(q.diff) + '</button>').join('');
   function ui() {
-    const st = G.state; if (st === 'net') netUi(); if (st === 'board') $('bdots').innerHTML = dots();
+    const st = G.state; lead(); if (st === 'net') netUi(); if (st === 'board') $('bdots').innerHTML = dots();
     if (st === 'level') [0, 1].forEach(i => $('lv' + i).classList.toggle('sel', G.focus === i));
     if (st === 'players') [0, 1, 2].forEach(i => $('np' + (i + 1)).classList.toggle('sel', G.focus === i));
     if (st === 'gear') act().forEach(p => { const e = $('g' + p.i), done = p.step > 2, C = CATS[Math.min(p.step, 2)], it = C[2][p.gear[C[0]]], zur = !p.step ? '' : camOn() ? ', squat goes back' : tch() ? '' : p.i && !TV ? ', S goes back' : ', arrow down goes back'; e.classList.toggle('done', done); e.querySelector('.steps').innerHTML = CATS.map((c, k) => '<i class="' + (k < p.step ? 'ok' : k === p.step ? 'on' : '') + '">' + c[1] + '</i>').join(''); e.querySelector('.nm').textContent = done ? 'Ready!' : it.name; e.querySelector('.dots').innerHTML = done ? '' : C[2].map((q, k) => '<b style="background:' + q.c + '" class="' + (k === p.gear[C[0]] ? 'on' : '') + '"></b>').join(''); e.querySelector('.hint').textContent = done ? (act().every(q => q.step > 2) ? 'Off to the trail in a moment' : 'Waiting for the other player') + zur : (camOn() ? 'Lean to browse, arms up to take' : tch() ? 'Tap the arrows to browse' : TV ? 'Arrows browse, OK takes' : (p.i ? 'A and D browse, E takes' : 'Arrows browse, Enter takes')) + zur; });
@@ -381,34 +380,63 @@
 
   function result() {
     G.resT = G.t + 1.6; const R = G.route, ps = act(), m = (R.top - R.bottom) * G.n, tot = store.get('ski-hm', 0) + m; store.set('ski-hm', tot); $('rtrail').textContent = R.name;
-    const NICK = SkiBoard.kind === 'public' ? 'Pseudonym' : 'Nickname', sc = ps.map(score), fps = Math.round(G.frames / Math.max(1, G.runT)), key = 'ski-best-' + R.id, best = store.get(key, 0), top = Math.max.apply(0, sc.map(q => q.sum)); let win = -1, ti;
+    const sc = ps.map(score), fps = Math.round(G.frames / Math.max(1, G.runT)), key = 'ski-best-' + R.id, best = store.get(key, 0), top = Math.max.apply(0, sc.map(q => q.sum)); let win = -1, ti;
     if (G.n > 1) { const d = sc[0].sum - sc[1].sum; win = Math.abs(d) < 5 ? -1 : d > 0 ? 0 : 1; ti = win < 0 ? 'It\'s a tie!' : 'Player ' + (win + 1) + ' wins!'; } else ti = top > best && best > 0 ? 'New record!' : top + ' points';
-    ps.forEach((p, i) => { if (p.done) stat('run_finish', { trail: R.id, level: lvl(), points: sc[i].sum, squats: p.reps, seconds: Math.round(p.time), jumps: p.hops, gates: sc[i].got, gates_total: R.ev.length, top_speed: Math.round(p.vmax * 3.6), control: control(), fps, leaderboard: bars(p) || 'ok' }); else stat('run_abort', { reason: 'time_up', trail: R.id, level: lvl(), seconds: Math.round(G.runT), percent: Math.round(p.s / R.len * 100) }); });
+    ps.forEach((p, i) => { if (p.done) stat('run_finish', { trail: R.id, level: lvl(), points: sc[i].sum, squats: p.reps, seconds: Math.round(p.time), jumps: p.hops, gates: sc[i].got, gates_total: R.ev.length, top_speed: Math.round(p.vmax * 3.6), control: control(), fps }); else stat('run_abort', { reason: 'time_up', trail: R.id, level: lvl(), seconds: Math.round(G.runT), percent: Math.round(p.s / R.len * 100) }); });
     if (top > best) store.set(key, top); $('rteam').textContent = ti; $('rteam').style.color = win === 0 ? '#c9370f' : win === 1 ? COL[1] : '#1a8242';
     $('rtot').textContent = (best ? 'Best run on this trail so far: ' + best + ' points. ' : '') + 'Together: ' + m + ' m of descent, ' + tot.toLocaleString('en-US') + ' m in total for your Stronghold.';
     $('rcards').innerHTML = ps.map((p, i) => { const q = sc[i], st = q.sum >= 700 ? 3 : q.sum >= 420 ? 2 : 1, bar = (n, v, mx, t) => '<div class="bar"><span>' + n + '</span><u><s style="width:' + clamp(v / mx * 100, 2, 100) + '%"></s></u><b>' + v + '</b><em>' + t + '</em></div>';
       return '<article style="--c:' + COL[p.i] + '"' + (win === i ? ' class="win"' : '') + '><h3>' + (G.n > 1 ? 'Player ' + (i + 1) : 'Your run') + '<span>' + q.sum + '</span></h3><p class="stars">' + [1, 2, 3].map(k => '<svg viewBox="0 0 24 24" class="' + (k <= st ? 'on' : '') + '"><path d="M12 1.8l3.1 6.600 7.100.900-5.200 5 1.300 7.200L12 18l-6.300 3.500L7 14.300 1.800 9.300l7.100-.900z"/></svg>').join('') + '</p>'
         + bar('Gates', q.gates, 420, q.got + ' of ' + R.ev.length + ' gates and obstacles') + bar('Line', q.line, 180, Math.round(q.kL * 100) + ' % on the blue line') + bar('Speed', q.speed, 400, p.done ? fmt(p.time) + ' min, top speed ' + Math.round(p.vmax * 3.6) + ' km/h' : 'did not finish')
-        + '<p class="vm">' + p.reps + (p.reps === 1 ? ' squat, ' : ' squats, ') + Math.round(p.squat) + ' s in a tuck, ' + p.hops + (p.hops === 1 ? ' jump' : ' jumps') + '</p>' + (why(p) ? '' : '<form data-p="' + i + '"><input id="nick' + i + '" maxlength="16" autocomplete="off" placeholder="' + NICK + '" aria-label="' + NICK + '"><button type="submit">Add to leaderboard</button></form>') + '</article>'; }).join(''); snd.ding(520, 5);
-    G.offer = ps.filter(p => !why(p)).length; G.offerT = G.t + HOLD; $('rwhy').textContent = why(ps[0]) && ps.every(why) ? 'This run does not count for the leaderboard. ' + why(ps[0]) : SkiBoard.kind === 'public' ? 'The leaderboard is public: everyone on the internet can see name and result. Use a pseudonym, not your real name.' : 'Everyone who can open the game sees name and result. Use a nickname.';
-    document.querySelectorAll('#rcards form').forEach(f => { const i = +f.getAttribute('data-p'), p = ps[i], inp = f.querySelector('input'), b = f.querySelector('button'); inp.value = store.get('ski-nick-' + i, ''); inp.onfocus = inp.oninput = () => { G.offerT = G.t + HOLD; resultHint(); }; f.onsubmit = async ev => { ev.preventDefault(); const n = inp.value.trim(); if (!n) { inp.focus(); return; } b.disabled = true; b.textContent = 'Saving'; try { store.set('ski-nick-' + i, n); await SkiBoard.save({ w: SkiBoard.month(), r: R.id, n, p: sc[i].sum, t: p.time, g: sc[i].got + '/' + R.ev.length, h: p.reps, j: p.hops, tr: p.tr, at: new Date().toISOString() }); b.textContent = 'Saved'; G.offer--; G.resT = G.t + 1.6; resultHint(); stat('leaderboard_submit', { trail: R.id, ok: true }); } catch (e) { console.error(e); stat('leaderboard_submit', { trail: R.id, ok: false }); b.disabled = false; b.textContent = 'Try again'; $('rwhy').textContent = 'That did not work: ' + e.message; } }; });
+        + '<p class="vm">' + p.reps + (p.reps === 1 ? ' squat, ' : ' squats, ') + Math.round(p.squat) + ' s in a tuck, ' + p.hops + (p.hops === 1 ? ' jump' : ' jumps') + '</p>' + '<p class="saved"></p></article>'; }).join('') + (SkiBoard.kind ? '<article class="lb"><h3>Leaderboard</h3><div id="rlist"></div></article>' : ''); snd.ding(520, 5);
+    G.offerT = 0; $('rwhy').textContent = SkiBoard.kind === 'public' ? 'The leaderboard is public: everyone on the internet can see it. If you choose a name, take a pseudonym and not your real name.' : '';
+    document.querySelectorAll('#rcards .saved').forEach((box, i) => { if (SkiBoard.kind) keep(ps[i], sc[i], R, box); }); resultList();
     if (inNet()) { sendFin(); $('rtot').textContent = ''; ranking(); } else $('rnet').textContent = '';
     resultHint();
   }
-  /* Whoever walks to the keyboard to enter a name leans and lifts their arms on the way. Until the name is in, or nobody has typed for a while, gestures must not leave the page. */
-  const HOLD = 45, offering = () => G.offer > 0 && G.t < G.offerT;
-  function resultHint() { $('rhint').textContent = camOn() && offering() ? 'Enter a ' + (SkiBoard.kind === 'public' ? 'pseudonym' : 'nickname') + ' for the leaderboard now. Arms up and leaning work again in ' + Math.ceil(G.offerT - G.t) + ' seconds.' : guest() ? boss() + ' will pick the next trail soon.' : camOn() ? 'Arms up: next trail. Lean left: dressing room.' : tch() ? '' : 'Enter: next trail. Arrow left: dressing room.'; }
-  /* Every trail has its own leaderboard for each month. Runs count on Sport level, with camera and a real minimum effort. bars returns what a run is missing, why says it in words. */
-  const minReps = R => Math.round(R.len / 60), bars = p => !G.sport ? 'level' : p.camT < p.time * 0.85 ? 'camera' : !p.done ? 'finish' : p.reps < minReps(G.route) ? 'squats' : '';
-  const why = p => ({ '': '', level: 'Choose the Sport level, Easy is for practice.', camera: 'Play with the camera, keyboard and touch are for practice.', finish: 'It has to reach the finish.', squats: 'It takes at least ' + minReps(G.route) + ' deep squats, you did ' + p.reps + '.' })[bars(p)];
-  let boardOff = null, boardNr = 0;
-  async function board() {
-    if (boardOff) { boardOff(); boardOff = null; }
-    const nr = ++boardNr, now = () => nr === boardNr && G.state === 'board', w = SkiBoard.month(), R = world.routes[G.trail], L = $('blist'), pub = SkiBoard.kind === 'public'; stat('leaderboard_open', { trail: R.id });
-    $('bweek').textContent = R.name + ', ' + new Date(w + '-15T12:00:00Z').toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }); $('brule').textContent = 'Sport level, with camera, at least ' + minReps(R) + ' deep squats. Your best run of the month counts. Trial operation, no prize money.'; L.textContent = 'Loading …'; $('bpub').hidden = !pub; $('bdel').hidden = true;
-    const show = a => { L.textContent = ''; if (!a.length) { L.textContent = 'No entries on this trail yet. Grab first place!'; return; } a.slice(0, 20).forEach((e, i) => { const r = document.createElement('div'); r.className = 'br' + (i < 3 ? ' t' : ''); [i + 1, e.n, e.p + ' points', fmt(e.t) + ' min', e.h + ' squats'].forEach(t => { const s = document.createElement('span'); s.textContent = t; r.appendChild(s); }); L.appendChild(r); }); }, fail = () => { if (now()) L.textContent = SkiBoard.kind ? 'The leaderboard cannot be reached right now.' : 'No leaderboard is connected here. Run the game with start.py.'; };
-    if (pub) { boardOff = SkiBoard.watch(w, R.id, (a, mine) => { show(a); $('bdel').hidden = !mine; }, fail); return; }
-    try { const a = await SkiBoard.load(w, R.id); if (now()) show(a); } catch (e) { fail(); }
+  /* ---------- Leaderboard ----------
+     Every trail has its own for each month. Every run that reaches the finish gets there by itself, and the best one of a player stays. A name is not needed: board.js makes one up. */
+  async function keep(p, q, R, box) {
+    if (!p.done) { box.textContent = 'Only runs that reach the finish get onto the leaderboard.'; return; }
+    if (!SkiBoard.joined()) { box.textContent = 'You are not on the leaderboard, so this run was not saved there.'; return; }
+    try {
+      const better = await SkiBoard.save(p.i, { r: R.id, p: q.sum, t: p.time, g: q.got + '/' + R.ev.length, h: p.reps, j: p.hops, m: (p.camT >= p.time * 0.85 ? 1 : 0) + (G.sport ? 2 : 0), tr: p.tr, at: new Date().toISOString() });
+      stat('leaderboard_submit', { trail: R.id, ok: better }); box.textContent = better ? 'On the leaderboard as ' + SkiBoard.name(p.i) + '.' : 'Your best run of this month stays on the leaderboard, as ' + SkiBoard.name(p.i) + '.'; box.parentNode.appendChild(nameForm(p.i, box));
+    } catch (e) { console.error(e); box.textContent = 'This run could not be saved on the leaderboard: ' + e.message + '.'; }
+  }
+  /* Whoever types a name moves in front of the camera. Until it is in, or nobody has typed for a while, gestures must not leave the page. */
+  const HOLD = 30, offering = () => G.t < G.offerT;
+  function nameForm(i, out) {
+    const f = document.createElement('form'), inp = document.createElement('input'), b = document.createElement('button'), what = SkiBoard.kind === 'public' ? 'Pseudonym' : 'Nickname'; inp.maxLength = 16; inp.autocomplete = 'off'; inp.placeholder = what + ' (optional)'; inp.setAttribute('aria-label', what + (G.n > 1 ? ' of player ' + (i + 1) : '')); inp.value = SkiBoard.named(i) ? SkiBoard.name(i) : ''; b.type = 'submit'; b.textContent = 'Change name'; f.appendChild(inp); f.appendChild(b);
+    const typing = on => { G.offerT = on ? G.t + HOLD : 0; if (G.state === 'result') resultHint(); }; inp.onfocus = inp.oninput = () => typing(true); inp.onblur = () => typing(false);
+    f.onsubmit = async ev => { ev.preventDefault(); b.disabled = true; try { await SkiBoard.rename(i, inp.value); stat('leaderboard_name'); out.textContent = (G.n > 1 ? 'Player ' + (i + 1) + ' is' : 'You are') + ' now called ' + SkiBoard.name(i) + '.'; inp.value = SkiBoard.named(i) ? SkiBoard.name(i) : ''; inp.blur(); lead(); } catch (e) { console.error(e); out.textContent = 'That did not work: ' + e.message; } b.disabled = false; typing(false); G.resT = G.t + 1.6; };
+    return f;
+  }
+  function resultHint() { $('rhint').textContent = camOn() && offering() ? 'Gestures are paused while you type.' : guest() ? boss() + ' will pick the next trail soon.' : camOn() ? 'Arms up: next trail. Lean left: dressing room.' : tch() ? '' : 'Enter: next trail. Arrow left: dressing room.'; }
+  /* The first n runs of a trail, and further down those of this device. full: with time, squats and how it was skied */
+  function list(box, r, n, full) {
+    const a = SkiBoard.rows(r); box.textContent = '';
+    if (!a.length) { box.textContent = { none: 'No leaderboard is connected here. Run the game with start.py.', loading: 'Loading …', ready: 'Nobody has skied this trail yet this month. Be the first!', offline: 'The leaderboard cannot be reached right now.' }[SkiBoard.state]; return; }
+    a.forEach((e, i) => { if (i >= n && !e.own) return; const row = document.createElement('div'); row.className = 'br' + (i < 3 ? ' t' : '') + (e.own ? ' own' : ''); [i + 1, e.n, e.p + (full ? ' points' : '')].concat(full ? [fmt(e.t) + ' min', e.h + (e.h === 1 ? ' squat' : ' squats'), (e.m & 2 ? 'Sport' : 'Easy') + (e.m & 1 ? ', camera' : '')] : []).forEach(t => { const s = document.createElement('span'); s.textContent = t; row.appendChild(s); }); box.appendChild(row); });
+  }
+  const monthName = () => new Date(SkiBoard.month() + '-15T12:00:00Z').toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const me = i => SkiBoard.name(i).replace(/ /g, '\u00a0');
+  function resultList() { if ($('rlist')) list($('rlist'), G.route.id, 5); }
+  /* Beside the start screen and the choice of trails. The start screen shows every trail with runs in turn. */
+  function lead() {
+    const on = SkiBoard.state !== 'none' && !!world && !gated(), st = G.state; document.body.classList.toggle('lead', on); if (!on || st !== 'start' && st !== 'trail') return;
+    const used = st === 'start' ? world.routes.filter(r => SkiBoard.rows(r.id).length) : [], R = used.length ? used[Math.floor(G.t / 6) % used.length] : world.routes[G.trail];
+    $('lsym').innerHTML = SYM(R.diff); $('ltrail').textContent = R.name; $('lmonth').textContent = monthName(); list($('llist'), R.id, 5);
+    $('lyou').textContent = !SkiBoard.joined() ? 'You are not on the leaderboard.' : st === 'trail' && G.n > 1 ? 'Finished runs appear here by themselves. You are ' + me(0) + ' and ' + me(1) + '.' : 'Finished runs appear here by themselves. You are ' + me(0) + '.';
+  }
+  function nameForms() {
+    const box = $('bnames'); box.textContent = ''; if (!SkiBoard.kind || SkiBoard.state === 'none' || !SkiBoard.joined()) return;
+    for (let i = 0; i < G.n; i++) { const p = document.createElement('p'); p.textContent = (G.n > 1 ? 'Player ' + (i + 1) + ' is ' : 'You are ') + SkiBoard.name(i) + '.'; const d = document.createElement('div'); d.appendChild(p); d.appendChild(nameForm(i, p)); box.appendChild(d); }
+  }
+  let seenBoard = ''; function board() {
+    const R = world.routes[G.trail], pub = SkiBoard.kind === 'public', on = SkiBoard.joined(); if (seenBoard !== R.id) stat('leaderboard_open', { trail: R.id }); seenBoard = R.id;
+    $('bweek').textContent = R.name + ', ' + monthName(); $('brule').textContent = 'Every run that reaches the finish gets here by itself, and your best one of the month stays. Trial operation, no prize money.'; $('bpub').hidden = !pub;
+    list($('blist'), R.id, 20, true); $('bdel').hidden = !pub || SkiBoard.state === 'none'; $('bdel').textContent = on ? 'Take me off the leaderboard' : 'Put me back on the leaderboard';
   }
   const fmt = t => Math.floor(t / 60) + ':' + ('0' + Math.floor(t % 60)).slice(-2);
 
@@ -438,7 +466,7 @@
         if (act().concat(racing()).every(p => p.done) || G.endT && G.t > G.endT) { G.outT = G.outT || G.t + 2.2; if (G.t > G.outT) { G.outT = 0; go('result'); } } }
       if (G.state === 'result') { drawOver(dt); } else { act().forEach((p, i) => chase(p, i, dt)); hud(); }
     } else if (st === 'gear') { drawHut(dt); if (act().every(p => p.step > 2)) { if (!act().some(p => p.input.backHold > 0)) G.gearT += dt; if (G.gearT > 1.8) go('trail'); } }
-    else { drawOver(dt); if (st === 'ready') { const ok = act().map(p => p.input.visible && p.input.full && Math.abs(p.input.steer) < 0.4); G.readyT = ok.every(Boolean) ? G.readyT + dt : Math.max(0, G.readyT - dt * 2); $('rdy').textContent = act().map((p, i) => (G.n > 1 ? 'Player ' + (i + 1) + ': ' : '') + (!p.input.visible ? 'not visible' : !p.input.full ? 'feet missing, step back' : 'clearly visible')).join('  ·  '); $('rdyb').style.width = clamp(G.readyT / 1.5, 0, 1) * 100 + '%'; if (G.readyT > 1.5) go('gear'); } if (st === 'start' && G.t % 1 < dt) ui(); if (st === 'result' && G.offer > 0 && G.t % 1 < dt) resultHint(); }
+    else { drawOver(dt); if (st === 'ready') { const ok = act().map(p => p.input.visible && p.input.full && Math.abs(p.input.steer) < 0.4); G.readyT = ok.every(Boolean) ? G.readyT + dt : Math.max(0, G.readyT - dt * 2); $('rdy').textContent = act().map((p, i) => (G.n > 1 ? 'Player ' + (i + 1) + ': ' : '') + (!p.input.visible ? 'not visible' : !p.input.full ? 'feet missing, step back' : 'clearly visible')).join('  ·  '); $('rdyb').style.width = clamp(G.readyT / 1.5, 0, 1) * 100 + '%'; if (G.readyT > 1.5) go('gear'); } if (st === 'start' && G.t % 1 < dt) ui(); if (st === 'result' && G.offerT > 0 && G.t % 1 < dt) resultHint(); }
     if ((ts / 33 | 0) % 2 === 0 && st !== 'gear') world.tick(G.t); pips(); if (link && G.t % 1 < dt && (TV || !room)) link.send({ t: 'mode', players: one(st) ? 1 : G.n });
   }
 
@@ -455,7 +483,7 @@
       let i = m[0]; if (G.state === 'gear' && i === 0 && G.n > 1 && G.players[0].step > 2 && (m[1] !== 'd' || TV && G.players[1].step > 0)) i = 1; if (G.n === 1) i = 0; const p = G.players[i]; if (m[1] in p.kb) { free(k); held[k] = [p, m[1]]; p.kb[m[1]] = 1; } if (m[1] === 'd' && !e.repeat) nav(i, 'back'); if (m[2] && !(e.repeat && m[2] !== 'left' && m[2] !== 'right')) nav(i, m[2]); });
     addEventListener('keyup', e => free(e.key.length === 1 ? e.key.toLowerCase() : e.key));
     addEventListener('blur', () => G.players.forEach(p => { p.kb = { l: 0, r: 0, d: 0 }; }));
-    $('scam').onclick = startCam; $('sgo').onclick = () => { snd.init(); go('players'); }; $('skey').onclick = () => { snd.init(); go('players'); }; $('np1').onclick = () => choose(1); $('np2').onclick = () => choose(2); $('np3').onclick = () => { snd.init(); choose(3); }; $('lv0').onclick = () => level(0); $('lv1').onclick = () => level(1); $('tboard').onclick = $('rboardb').onclick = () => go('board'); $('bback').onclick = () => go('trail'); $('bdel').onclick = () => SkiBoard.forget().then(() => { $('bdel').hidden = true; stat('leaderboard_remove'); }); $('rdyskip').onclick = () => go('gear');
+    $('scam').onclick = startCam; $('sgo').onclick = () => { snd.init(); go('players'); }; $('skey').onclick = () => { snd.init(); go('players'); }; $('np1').onclick = () => choose(1); $('np2').onclick = () => choose(2); $('np3').onclick = () => { snd.init(); choose(3); }; $('lv0').onclick = () => level(0); $('lv1').onclick = () => level(1); $('tboard').onclick = $('rboardb').onclick = () => go('board'); $('bback').onclick = () => go('trail'); $('bdel').onclick = () => { const on = SkiBoard.joined(); if (on) SkiBoard.leave(); else SkiBoard.join(); stat(on ? 'leaderboard_remove' : 'leaderboard_join'); nameForms(); board(); }; SkiBoard.onchange = () => { lead(); if (G.state === 'board') board(); if (G.state === 'result') resultList(); }; $('rdyskip').onclick = () => go('gear');
     document.querySelectorAll('[data-nav]').forEach(b => { b.onclick = () => { const a = b.getAttribute('data-nav').split(' '); nav(+a[0], a[1]); }; }); $('tdots').onclick = $('bdots').onclick = e => { const b = e.target.closest('button'); if (b) pick(+b.getAttribute('data-k')); };
     $('ragain').onclick = () => { G.resT = 0; go('trail'); }; $('rgear').onclick = () => go('gear'); $('back').onclick = () => { if (guest() && G.state !== 'net') { quit(); go('start'); } else back(); }; $('mute').onclick = sound;
     document.querySelectorAll('[data-pad]').forEach(b => { const k = b.getAttribute('data-pad'), set = v => e => { e.preventDefault(); const p = G.players[0]; if (k === 'j') { if (v) nav(0, 'jump'); } else p.kb[k] = v; }; b.addEventListener('touchstart', set(1), { passive: false }); ['touchend', 'touchcancel'].forEach(t => b.addEventListener(t, set(0), { passive: false })); b.addEventListener('mousedown', set(1)); b.addEventListener('mouseup', set(0)); b.addEventListener('mouseleave', set(0)); }); addEventListener('touchstart', () => { document.body.classList.add('touch'); snd.init(); }, { passive: true }); addEventListener('contextmenu', e => { if (document.body.classList.contains('touch')) e.preventDefault(); }); addEventListener('resize', resize);

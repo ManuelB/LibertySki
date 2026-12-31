@@ -124,16 +124,18 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path != '/board' or not 0 < size < 6000 or self.headers.get('Origin', '').split('://')[-1] != self.headers.get('Host'):
             return self.send_error(403)
         try:
-            e = json.loads(self.rfile.read(size))
+            e = raw = json.loads(self.rfile.read(size))
             e = {'w': str(e['w'])[:9], 'r': str(e['r'])[:24], 'n': str(e['n'])[:16], 'p': int(e['p']), 't': int(e['t']), 'g': str(e['g'])[:9],
-                 'h': int(e['h']), 'j': int(e['j']), 'tr': str(e['tr'])[:2400], 'at': str(e['at'])[:25]}
+                 'h': int(e['h']), 'j': int(e['j']), 'm': int(e.get('m', 3)), 'tr': str(e['tr'])[:2400], 'at': str(e['at'])[:25]}
+            was = str(raw.get('was'))
+            names = (e['n'], was) if re.match(r'Player [0-9a-f]{5}$', was) else (e['n'],)     # whoever chooses a name keeps the run saved without one
         except (ValueError, KeyError, TypeError):
             return self.send_error(400)
         with lock:
-            same = lambda x: all(x.get(k) == e[k] for k in 'wrn')       # month, trail and name
-            all_ = [x for x in load_board() if not same(x) or x['p'] > e['p']]
-            if not any(same(x) for x in all_):
-                all_.append(e)
+            same = lambda x: x.get('w') == e['w'] and x.get('r') == e['r'] and x.get('n') in names       # month, trail and name
+            all_ = load_board()
+            best = max([x for x in all_ if same(x)] + [e], key=lambda x: x['p'])
+            all_ = [x for x in all_ if not same(x)] + [dict(best, n=e['n'])]
             with open(BOARD, 'w', encoding='utf-8') as f:
                 json.dump(all_[-2000:], f, ensure_ascii=False)
         self.reply({'ok': True})

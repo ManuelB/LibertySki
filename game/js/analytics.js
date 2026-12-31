@@ -20,8 +20,8 @@
     trail_view: { trail },
     game_start: { mode: oneOf(['one_player', 'two_players', 'network']), control, trail, level, players: upTo(5) },
     run_abort: { reason: oneOf(['left', 'time_up']), trail, level, seconds, percent },
-    run_finish: { trail, level, points: upTo(1000), squats: upTo(2000), seconds: upTo(1200), jumps: upTo(2000), gates: upTo(500), gates_total: upTo(500), top_speed: upTo(200), control, fps: upTo(500), leaderboard: oneOf(['ok', 'level', 'camera', 'finish', 'squats']) },
-    leaderboard_open: { trail }, leaderboard_submit: { trail, ok: yesNo }, leaderboard_remove: {},
+    run_finish: { trail, level, points: upTo(1000), squats: upTo(2000), seconds: upTo(1200), jumps: upTo(2000), gates: upTo(500), gates_total: upTo(500), top_speed: upTo(200), control, fps: upTo(500) },
+    leaderboard_open: { trail }, leaderboard_submit: { trail, ok: yesNo }, leaderboard_name: {}, leaderboard_remove: {}, leaderboard_join: {},
     room_open: { room: oneOf(['open', 'private']), players: upTo(5) }, room_join: { room: oneOf(['open', 'private']), players: upTo(5) }, room_failed: { reason: oneOf(['code', 'full', 'busy', 'empty', 'relay', 'other']) },
     sound: { on: yesNo }
   };
@@ -49,19 +49,20 @@
     if (win) win['ga-disable-' + id] = true; if (frame) frame.remove(); frame = win = gtag = null;
     document.cookie.split(';').forEach(c => { const n = c.split('=')[0].trim(); if (/^ski_ga/.test(n)) document.cookie = n + '=; Max-Age=0; path=' + PATH; });
   }
-  /* The owner's Crypto Manager gets all events above. Its code is loaded after the yes; what happens in the meantime waits here. */
+  /* The owner's Crypto Manager gets all events above. Its code is loaded after the yes; what happens in the meantime waits here.
+     It makes a key pair for the player, which signs the statistics and the entries on the leaderboard (board.js). A new no withdraws the entries first, because that takes the key. */
   let tracker = null, early = []; const N = window.SkiNostr;
-  function deposit(on) {
-    if (!N) return; if (!on) early = [];
-    if (!on && !tracker) { try { ['player', 'ref', 'outbox'].forEach(k => localStorage.removeItem('cm:' + N.app + ':' + k)); } catch (e) { } return; }
-    N.load().then(M => {
+  function deposit(on, fresh) {
+    if (!N) return; if (!on) early = []; const withdrawn = SkiBoard.agree(on, fresh);
+    if (!on && !fresh && !tracker) { try { ['player', 'ref', 'outbox'].forEach(k => localStorage.removeItem('cm:' + N.app + ':' + k)); } catch (e) { } return; }
+    (on ? Promise.resolve() : withdrawn).then(() => N.load()).then(M => {
       tracker = tracker || M.createTracker({ app: N.app, adminKey: N.adminKey }); tracker.consent(said === true); if (said !== true) return;
       const q = early, st = window.SkiGame && SkiGame.state; early = []; if (q.length) q.forEach(e => hand(e[0], e[1])); else if (EVENTS.screen.name(st)) hand('screen', { name: st });      // the yes came on a screen that was already open
     }).catch(e => console.warn(e));
   }
   function hand(name, o) {
     if (!tracker) { if (early.length < 40) early.push([name, o]); return; }
-    tracker.track(name, o); if (name === 'run_finish' && o.leaderboard === 'ok') tracker.score({ board: o.trail, points: o.points, seconds: o.seconds });      // only runs that count
+    tracker.track(name, o); if (name === 'run_finish') tracker.score({ board: o.trail, points: o.points, seconds: o.seconds });
   }
   window.SkiStats = { send(name, data) {
     try { const E = EVENTS[name], o = {}; if (!E) return; for (const k in E) if (data[k] !== undefined && E[k](data[k])) o[k] = data[k];
@@ -72,21 +73,21 @@
   } };
 
   /* The question that comes before the game. said: true, false or null = not answered yet.
-     Version 1 of the question only named Google, version 2 fewer details for the owner. A yes to them still holds for Google, but the question has to be asked again for the rest. */
-  const V = 3;
+     Version 1 of the question only named Google, version 2 fewer details for the owner, version 3 no leaderboard. A yes to them still holds for Google, but the question has to be asked again for the rest. */
+  const V = 4;
   const $ = i => document.getElementById(i), read = () => { let v = null; try { v = JSON.parse(localStorage.getItem(KEY)); } catch (e) { } google = !!v && v.ok === true; said = !v || typeof v.ok !== 'boolean' || (v.ok && v.v !== V) ? null : v.ok; };
   let said = null, google = false; read();
   /* change: someone has agreed and wants to look at it again */
   function show(change) {
     const must = said !== true; document.querySelector('.start').classList.add('stats'); $('stat').textContent = 'Statistics: on';
     document.body.classList.toggle('gate', must || change); $('askyes').textContent = must ? 'Agree and play' : 'Keep on'; $('askno').hidden = must;
-    $('asknote').textContent = must ? 'Without your agreement, the game cannot be played on this website. You can run it yourself without statistics, see "Details".' : 'You have agreed. If you turn the statistics off, the IDs in this browser are deleted and the game closes.';
+    $('asknote').textContent = must ? 'Without your agreement, the game cannot be played on this website. You can run it yourself without statistics, see "Details".' : 'You have agreed. If you turn this off, your runs are taken off the leaderboard, the IDs and keys in this browser are deleted, and the game closes.';
     if (must || change) $('askyes').focus(); else { const b = Array.from(document.querySelectorAll('.scr input, .scr button')).filter(q => q.offsetParent)[0]; if (b) b.focus(); }      // the keyboard is back on the game
   }
-  function apply() { try { if (google) start(); else stop(); deposit(said === true); } catch (e) { console.warn(e); } show(false); }
+  function apply(fresh) { try { if (google) start(); else stop(); deposit(said === true, fresh); } catch (e) { console.warn(e); } show(false); }
   function answer(ok) {
     said = google = ok; try { localStorage.setItem(KEY, JSON.stringify({ ok, v: V, at: new Date().toISOString().slice(0, 10) })); } catch (e) { }
-    apply();
+    apply(true);
   }
   $('askyes').onclick = () => { if (said) show(false); else answer(true); }; $('askno').onclick = () => answer(false); $('stat').onclick = () => show(true);
   addEventListener('storage', e => { if (e.key === KEY || e.key === null) { read(); apply(); } });      // answered in another tab
